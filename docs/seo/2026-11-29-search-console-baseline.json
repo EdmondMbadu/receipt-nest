@@ -1,0 +1,112 @@
+{
+  "reviewDatePacific": "2026-11-29",
+  "property": "sc-domain:receipt-nest.com",
+  "method": "Authenticated Search Console UI observations. Web search only. Exact impression counts taken from accessible metric labels. Table positions retain displayed rounding. Query rows omit anonymized queries and must not be summed to reproduce page totals.",
+  "source": "https://search.google.com/search-console/performance/search-analytics?resource_id=sc-domain%3Areceipt-nest.com&num_of_days=28&compare_date=PREV&metrics=CLICKS%2CIMPRESSIONS%2CPOSITION&breakdown=page",
+  "webThreeMonths": {
+    "start": "2026-08-28",
+    "end": "2026-11-27",
+    "clicks": 63,
+    "impressions": 14197,
+    "ctrDisplayed": "0.4%",
+    "averagePosition": 21.9
+  },
+  "comparison": {
+    "selection": "Compare last 28 days to previous period",
+    "current": { "clicks": 40, "impressions": 6371, "ctrDisplayed": "0.6%", "averagePosition": 17.9 },
+    "previous": { "clicks": 11, "impressions": 4099, "ctrDisplayed": "0.3%", "averagePosition": 24 },
+    "clickGrowthPercent": 263.6,
+    "impressionGrowthPercent": 55.4,
+    "averagePositionImprovement": 6.1,
+    "interpretation": "Direction is positive, but absolute clicks remain low. This comparison does not establish that prior content edits caused the change. Country, device, query mix, seasonality, and deployment timing were not isolated."
+  },
+  "selectedPages": [
+    { "path": "/receipt-organizer", "current": { "clicks": 14, "impressions": 1450, "position": 12.3 }, "previous": { "clicks": 1, "impressions": 770, "position": 19 } },
+    { "path": "/receipt-management-software", "current": { "clicks": 0, "impressions": 1691, "position": 34.9 }, "previous": { "clicks": 1, "impressions": 1782, "position": 36.4 } },
+    { "path": "/receipt-tracker", "current": { "clicks": 1, "impressions": 560, "position": 24.5 }, "previous": { "clicks": 1, "impressions": 457, "position": 22.9 } },
+    { "path": "/receipt-to-csv", "current": { "clicks": 4, "impressions": 112, "position": 7.7 }, "previous": { "clicks": 0, "impressions": 42, "position": 12 } },
+    { "path": "/blog/how-long-to-keep-receipts", "current": { "clicks": 3, "impressions": 593, "position": 8.3 }, "previous": { "clicks": 0, "impressions": 158, "position": 7.5 } },
+    { "path": "/blog/can-bank-statements-replace-receipts", "current": { "clicks": 0, "impressions": 324, "position": 6.5 }, "previous": { "clicks": 1, "impressions": 62, "position": 8.5 } },
+    { "path": "/blog/organize-receipts-for-accountant", "current": { "clicks": 1, "impressions": 197, "position": 12.5 }, "previous": { "clicks": 3, "impressions": 150, "position": 8.9 } },
+    { "path": "/blog/why-do-receipts-fade", "current": { "clicks": 4, "impressions": 234, "position": 6.5 }, "previous": { "clicks": 0, "impressions": 192, "position": 8 } },
+    { "path": "/blog/do-you-need-receipts-for-taxes", "current": { "clicks": 3, "impressions": 151, "position": 8.3 }, "previous": { "clicks": 0, "impressions": 0, "position": null } },
+    { "path": "/blog/itemized-receipt-vs-credit-card-slip", "current": { "clicks": 1, "impressions": 129, "position": 5.4 }, "previous": { "clicks": 0, "impressions": 62, "position": 6.2 } },
+    { "path": "/blog/receipt-tracking-delivery-drivers", "current": { "clicks": 0, "impressions": 0, "position": null }, "previous": { "clicks": 0, "impressions": 6, "position": 6.3 } },
+    { "path": "/blog/scan-receipts-automatically", "current": { "clicks": 0, "impressions": 7, "position": 7.1 }, "previous": { "clicks": 0, "impressions": 27, "position": 11.7 } }
+  ],
+  "selectedQueries": [
+    { "query": "receipt tracker", "currentImpressions": 287, "previousImpressions": 271, "currentClicks": 0 },
+    { "query": "receipt organizer", "currentImpressions": 263, "previousImpressions": 275, "currentClicks": 0 },
+    { "query": "receipt management software", "currentImpressions": 232, "previousImpressions": 267, "currentClicks": 0 },
+    { "query": "receipt storage", "currentImpressions": 96, "previousImpressions": 39, "currentClicks": 0 }
+  ],
+  "articleQueries": {
+    "/blog/can-bank-statements-replace-receipts": [
+      { "query": "can i use bank statements as receipts for taxes", "currentImpressions": 10, "previousImpressions": 1, "currentPosition": 6.8, "currentClicks": 0 },
+      { "query": "does the irs accept bank statements as receipts", "currentImpressions": 7, "previousImpressions": 0, "currentPosition": 12.1, "currentClicks": 0 }
+    ],
+    "/blog/how-long-to-keep-receipts": [
+      { "query": "how long to keep receipts for taxes", "currentImpressions": 6, "previousImpressions": 3, "currentPosition": 69.7, "currentClicks": 0 },
+      { "query": "do receipts expire", "currentImpressions": 5, "previousImpressions": 0, "currentPosition": 2.6, "currentClicks": 0 },
+      { "query": "how long do businesses need to keep receipts", "currentImpressions": 2, "previousImpressions": 0, "currentPosition": 18, "currentClicks": 0 }
+    ]
+  },
+  "overviewAlerts": {
+    "period": "2026-11-21 through 2026-11-27 versus 2026-11-14 through 2026-11-20",
+    "retentionImpressionChangeDisplayed": "-85%",
+    "bankStatementsImpressionChangeDisplayed": "+1,385%",
+    "interpretation": "Weekly alerts are different windows from the 28-day comparison. Retention gained 28-day impressions while its average position moved from 7.5 to 8.3. Visible query positions vary widely; the page average alone does not establish rankings for its core phrase."
+  },
+  "indexing": {
+    "reportUpdated": "2026-11-26",
+    "indexed": 48,
+    "notIndexed": 15,
+    "reasons": { "redirect": 8, "noindex": 3, "alternateCanonical": 2, "crawledNotIndexed": 2 },
+    "redirectErrors": 0,
+    "discoveredNotIndexed": 0,
+    "crawledNotIndexedExamples": [
+      { "path": "/blog/receipt-tracking-delivery-drivers", "lastCrawl": "2026-09-18" },
+      { "path": "/blog/organize-receipts-taxes-freelancer-guide", "lastCrawl": "2026-09-09" }
+    ],
+    "action": "No repeated indexing requests. Requests were accepted November 24 and the example crawl dates remain unchanged. The freelancer URL is an existing canonical article, not an obsolete URL to redirect.",
+    "priorReport": { "observed": "2026-11-27", "reportUpdated": "2026-11-22", "indexed": 44, "notIndexed": 14 },
+    "interpretation": "Indexed count increased by four across reports. Redirect, noindex, and canonical exclusions are not automatically defects; no attempt was made to index private pages."
+  },
+  "sitemap": { "url": "https://receipt-nest.com/sitemap.xml", "submitted": "2026-11-27", "lastRead": "2026-11-27", "status": "Success", "discoveredPages": 50, "discoveredVideos": 1 },
+  "enhancements": { "validBreadcrumbs": 15, "invalidBreadcrumbs": 0, "validVideos": 2, "invalidVideos": 0 },
+  "coreWebVitals": "No mobile or desktop field data shown; not a passing performance assessment.",
+  "localChanges": {
+    "deployment": "Prepared locally; not deployed.",
+    "articles": [
+      { "path": "/blog/can-bank-statements-replace-receipts", "primaryPhrase": "can I use bank statements as receipts for taxes", "change": "Query-aligned title and description, payment-evidence answer before recovery steps, IRS FAQ, and direct answer link.", "hero": "src/assets/images/blog/bank-statements-vs-receipts.webp" },
+      { "path": "/blog/how-long-to-keep-receipts", "primaryPhrase": "how long to keep receipts for taxes", "change": "Shorter H1, clearer description, 3-versus-7-year explanation, receipt-expiry FAQ, and precise monthly export limits.", "hero": "src/assets/images/blog/how-long-to-keep-receipts.webp" },
+      { "path": "/blog/organize-receipts-for-accountant", "primaryPhrase": "how to prepare receipts for accountant", "change": "Search-focused title and description, copyable folder manifest and handoff message, and related spreadsheet walkthrough.", "hero": "src/assets/images/blog/organize-receipts-for-accountant.webp" },
+      { "path": "/blog/receipt-tracking-delivery-drivers", "primaryPhrase": "receipt tracking for delivery drivers", "change": "Fictional $64 shift example separating receipts, mileage, and payout records; contextual accountant links and quick navigation.", "hero": "src/assets/images/blog/delivery-driver-receipts.webp" }
+    ],
+    "productPages": [ { "path": "/receipt-management-software", "change": "Concrete software trial criteria, export-plan distinctions, and related spreadsheet example. Position 34.9 suggests a ranking and relevance opportunity; snippet edits alone are unlikely to resolve it." } ],
+    "heroDecision": "Reused four existing closely matched article images; no new image assets were needed.",
+    "preserved": "Existing slugs, publication dates, source links, tax qualifications, and unrelated user edits in functions.",
+    "sourcesChecked": [
+      "https://www.irs.gov/publications/p583",
+      "https://www.irs.gov/businesses/small-businesses-self-employed/what-kind-of-records-should-i-keep",
+      "https://www.irs.gov/businesses/small-businesses-self-employed/how-long-should-i-keep-records",
+      "https://www.irs.gov/publications/p463",
+      "https://www.irs.gov/tax-professionals/standard-mileage-rates"
+    ]
+  },
+  "nextReview": "After deployment, verify public HTML and sitemap dates. Compare equivalent 28-day windows for the changed pages and exact queries; segment device and country before drawing conclusions. Review signup and first-receipt activation separately from search clicks. Recheck crawl dates on the two excluded articles without repeatedly requesting indexing. Independent relevant coverage remains a priority from the November 24 links review; that report was not remeasured today.",
+  "validation": {
+    "status": "Passed",
+    "build": "NG_BUILD_MAX_WORKERS=2 npm run build; final build completed successfully outside the sandbox after sandboxed Angular aborted.",
+    "seoGate": { "publicPages": 51, "accountPages": 3, "localLinks": 1927, "videos": 3 },
+    "articleChecks": "All four updated articles have their canonical sitemap entry, a built hero asset, and a rendered BlogPosting dateModified of 2026-11-29.",
+    "responsiveChecks": {
+      "viewports": [ { "width": 390, "height": 844 }, { "width": 1440, "height": 1000 } ],
+      "pages": [ "/blog/organize-receipts-for-accountant", "/blog/can-bank-statements-replace-receipts", "/blog/how-long-to-keep-receipts", "/blog/receipt-tracking-delivery-drivers", "/receipt-management-software" ],
+      "result": "All five pages showed one H1, the expected title and canonical, a loaded hero, and no horizontal page overflow at both widths. Accountant handoff and driver example anchors reached their sections. Screenshots inspected the handoff table on desktop and mobile and the driver example in mobile dark mode. Theme and viewport overrides were restored."
+    },
+    "diff": "git diff --check passed. Existing user edits under functions were left untouched.",
+    "preExistingWarnings": [ "Folder-detail and landing component CSS budgets", "CommonJS dependencies", "Old baseline-browser-mapping dataset", "Node typeless-package warning" ],
+    "limits": "These are local implementation and rendering checks. They do not establish live deployment, Google recrawling, future rankings, or conversions."
+  }
+}

@@ -10,7 +10,7 @@ export const EMAIL_CATEGORIES = [
 ] as const;
 
 export interface EmailField<T> { value: T; confidence: number; rawText?: string }
-export const EMAIL_EXTRACTION_PIPELINE_VERSION = "email-extraction-v6";
+export { EMAIL_EXTRACTION_PIPELINE_VERSION } from "./email-pipeline-version";
 export interface EmailValues {
   totalAmount?: EmailField<number>;
   currency?: EmailField<string>;

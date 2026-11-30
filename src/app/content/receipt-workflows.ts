@@ -465,6 +465,10 @@ export const receiptWorkflows: Readonly<Record<string, ReceiptWorkflow>> = {
       {
         "title": "Keep the handoff predictable",
         "body": "Use a consistent review period and tell the recipient whether an export covers a month, a folder, or a category. Do not mix currency totals or confuse a summary row with a purchase. Include the original documents when the recipient needs more than a summary."
+      },
+      {
+        "title": "Run a five-check receipt software trial",
+        "body": "Use one receipt photo, one PDF, and one forwarded email. Check the final amount and purchase date against each original. Find the oldest receipt by merchant or month. Open the monthly CSV and confirm its Merchant, Date, and Amount columns fit your accountant’s request. Check whether you need a PDF of originals on Pro. Finally, repeat one month’s handoff and list anything you still have to do in a spreadsheet or another system."
       }
     ],
     "faq": [
@@ -490,7 +494,7 @@ export const receiptWorkflows: Readonly<Record<string, ReceiptWorkflow>> = {
       },
       {
         "question": "What should I test before subscribing?",
-        "answer": "Try representative receipts, review extraction, find an original, and open an export in the tool your business uses. Check pricing and data handling before committing."
+        "answer": "Test capture, extraction review, original retrieval, CSV format, and the monthly handoff with your own receipts. Monthly CSV export is included in Starter; a monthly PDF of originals is a Pro feature. Check the current plan limits and whether you also need employee approvals, reimbursement, or accounting tools."
       }
     ],
     "related": [
@@ -513,6 +517,10 @@ export const receiptWorkflows: Readonly<Record<string, ReceiptWorkflow>> = {
       {
         "path": "/blog/chatgpt-claude-receipt-scanning",
         "label": "Compare receipt chat prompts with an ongoing receipt workflow"
+      },
+      {
+        "path": "/blog/receipt-pdfs-to-excel",
+        "label": "Try the worked receipt-to-spreadsheet example"
       }
     ],
     "comparison": {

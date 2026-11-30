@@ -1930,15 +1930,15 @@ export const blogPosts: readonly BlogPost[] = [
     slug: 'how-long-to-keep-receipts',
     path: '/blog/how-long-to-keep-receipts',
     category: 'Tax Guides',
-    title: 'How Long to Keep Receipts for Taxes: The 3-Year Rule, the Exceptions, and When You Can Shred',
+    title: 'How Long to Keep Receipts for Taxes: 3 Years and the Exceptions',
     seoTitle: 'How Long to Keep Receipts for Taxes: IRS Rules Explained',
     description:
-      'See how long to keep U.S. tax receipts, when the IRS retention clock starts, and which exceptions to check before discarding business records.',
+      'Most U.S. tax receipts follow a 3-year rule from filing, with exceptions. Compare 3-, 4-, 6-, and 7-year periods and check when you can discard each record.',
     excerpt:
       'For many U.S. federal returns, keep supporting receipts for at least three years from filing. Check the exceptions before discarding anything.',
     datePublished: '2026-10-22',
-    dateModified: '2026-11-10',
-    readTime: '10 min read',
+    dateModified: '2026-11-29',
+    readTime: '11 min read',
     image: '/assets/images/blog/how-long-to-keep-receipts.webp',
     imageWidth: 1672,
     imageHeight: 941,
@@ -1975,11 +1975,11 @@ export const blogPosts: readonly BlogPost[] = [
             }
           },
           {
-            kind: 'paragraph',
-            text: `Every row comes from the IRS page on how long to keep records, which bases each period on the "period of limitations": the window in which you can amend a return to claim a credit or refund, or the IRS can assess additional tax. Once that window closes for a return, the receipts supporting it have done their tax job.`,
-            source: {
-              href: 'https://www.irs.gov/businesses/small-businesses-self-employed/how-long-should-i-keep-records',
-              label: 'Read the IRS retention periods.'
+            "kind": "paragraph",
+            "text": "The IRS retention page bases these periods on the time available to amend a return or assess additional tax. Before discarding a receipt, check every applicable exception and any state, property, insurance, or creditor requirement.",
+            "source": {
+              "href": "https://www.irs.gov/businesses/small-businesses-self-employed/how-long-should-i-keep-records",
+              "label": "Read the IRS retention periods."
             }
           },
           {
@@ -1987,6 +1987,24 @@ export const blogPosts: readonly BlogPost[] = [
             tone: 'tip',
             title: 'The one rule most people get wrong',
             text: `Three years is counted from when you file the return, not from the date on the receipt. Delete by tax year, never by "anything older than three years."`
+          }
+        ]
+      },
+      {
+        "id": "three-or-seven-years",
+        "title": "Do you need to keep every receipt for 7 years?",
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "text": "No. Seven years is the IRS period for a claim involving worthless securities or a bad debt deduction, not a universal rule for all receipts. Many federal income-tax records follow the three-year period; property and other exceptions can require longer. Choosing to keep an archive for seven years does not cover every possible obligation.",
+            "source": {
+              "href": "https://www.irs.gov/businesses/small-businesses-self-employed/how-long-should-i-keep-records",
+              "label": "Compare the IRS periods and exceptions."
+            }
+          },
+          {
+            "kind": "paragraph",
+            "text": "Separate ordinary household purchases from records supporting a return. For a personal purchase, check the seller’s return policy, warranty, and any insurance need. Keep the relevant document even after a return window closes if another reason to retain it remains."
           }
         ]
       },
@@ -2203,8 +2221,8 @@ export const blogPosts: readonly BlogPost[] = [
             ]
           },
           {
-            kind: 'paragraph',
-            text: `ReceiptNest is built for this: snap a paper receipt or forward an email receipt, add a quick note, and it's filed by month, so a 2026 receipt is still easy to find in 2030. You can export a CSV or PDF of any period for your accountant. It never connects to your bank; you choose which receipts to keep.`
+            "kind": "paragraph",
+            "text": "In ReceiptNest, capture paper receipts, upload PDFs, or forward email receipts, then check the details and keep the original available by month. The monthly CSV includes Merchant, Date, Amount, and a final Total row; it does not include notes or images. Pro adds a monthly PDF of originals. Keep your own complete records for the required period."
           },
           {
             kind: 'callout',
@@ -2250,6 +2268,10 @@ export const blogPosts: readonly BlogPost[] = [
         question: 'How long should I keep receipts if I never filed a return?',
         answer:
           'Indefinitely. The IRS says to keep records indefinitely if you do not file a return, because there is no period of limitations to assess tax in that case.'
+      },
+      {
+        "question": "Do receipts expire?",
+        "answer": "A receipt does not have one universal expiry date. A seller’s return or warranty window and the time you need evidence for tax or insurance purposes are separate questions. Keep tax records for the applicable retention period and check other obligations before deleting them."
       }
     ],
     relatedSlugs: [
@@ -3371,14 +3393,14 @@ export const blogPosts: readonly BlogPost[] = [
     path: '/blog/organize-receipts-for-accountant',
     category: 'Tax Guides',
     title: `How to Organize Receipts for Your Accountant: A Freelancer's Handoff Checklist`,
-    seoTitle: 'How to Organize Receipts for Your Accountant',
+    seoTitle: 'How to Prepare Receipts for Your Accountant: Checklist',
     description:
-      `What to send when your accountant asks for receipts: a six-step freelancer handoff checklist, a sample CSV, and a simple way to flag missing records.`,
+      "Prepare receipts for your accountant with a copyable checklist, folder example, sample CSV, and handoff message. Keep originals and flag missing records.",
     excerpt:
       `Your accountant asked for receipts. Send four things: the period, readable originals, a reviewed summary, and a short list of what you could not resolve.`,
     datePublished: '2026-10-12',
-    dateModified: '2026-11-24',
-    readTime: '6 min read',
+    dateModified: '2026-11-29',
+    readTime: '9 min read',
     image: '/assets/images/blog/organize-receipts-for-accountant.webp',
     imageAlt: 'A receipt handoff checklist beside a spreadsheet summary and a small stack of receipts',
     imageWidth: 1672,
@@ -3394,9 +3416,10 @@ export const blogPosts: readonly BlogPost[] = [
       duration: 'PT1M5S'
     },
     keywords: [
-      'organize receipts for accountant',
-      'send receipts to accountant',
-      'accountant receipt checklist'
+      "how to prepare receipts for accountant",
+      "organize receipts for accountant",
+      "send receipts to accountant",
+      "accountant receipt checklist"
     ],
     intro: [
       `Your accountant emails: "Can you send me your receipts?" A useful handoff has four parts: a clearly defined period, readable source documents, a summary you have reviewed, and a short list of purchases you could not resolve. Before you export anything, ask how they want to receive it.`,
@@ -3600,6 +3623,61 @@ export const blogPosts: readonly BlogPost[] = [
         ]
       },
       {
+        "id": "handoff-folder",
+        "title": "A handoff folder your accountant can follow",
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "text": "Use this fictional September 2026 package as a starting point. These are files you assemble in your own folder or your accountant’s portal; ReceiptNest does not create this folder structure or send it for you."
+          },
+          {
+            "kind": "table",
+            "table": {
+              "columns": [
+                "File or folder",
+                "What goes inside"
+              ],
+              "rows": [
+                [
+                  "2026-09-receipt-summary.csv",
+                  "The checked monthly export. Its three fictional purchases total $49.22; exclude the Total row before importing or summing."
+                ],
+                [
+                  "2026-09-originals/",
+                  "The three readable source receipts, with filenames or references you can identify from your working summary."
+                ],
+                [
+                  "2026-09-purpose-notes.txt",
+                  "Business-purpose notes and original-file references. Add them yourself; the monthly CSV does not contain them."
+                ],
+                [
+                  "2026-09-open-questions.txt",
+                  "Missing receipts, unexplained charges, refunds to confirm, and what you have already checked."
+                ]
+              ]
+            }
+          },
+          {
+            "kind": "paragraph",
+            "text": "Keep different currencies separate and label each working summary. The monthly export has no currency column, so do not treat a combined total as a converted amount. Open one summary row and find its original before sending the package."
+          },
+          {
+            "kind": "callout",
+            "tone": "tip",
+            "title": "A handoff message you can copy",
+            "text": "Hi [name], I have added my receipts for [start date–end date] to [agreed location]. The package contains a checked summary, readable originals, purpose notes, and [number] open questions. Amounts are in [currency]. I have kept my own copy. Please let me know if you need a different format."
+          },
+          {
+            "kind": "paragraph",
+            "text": "For the spreadsheet steps using the same $49.22 example, follow the receipt-PDF guide.",
+            "source": {
+              "href": "/blog/receipt-pdfs-to-excel",
+              "label": "Open the worked CSV-to-Excel walkthrough."
+            }
+          }
+        ]
+      },
+      {
         id: 'open-questions',
         title: 'Step 6: Send a list of unresolved records instead of guessing',
         blocks: [
@@ -3659,9 +3737,9 @@ export const blogPosts: readonly BlogPost[] = [
       }
     ],
     relatedSlugs: [
-      'organize-receipts-taxes-freelancer-guide',
-      'can-bank-statements-replace-receipts',
-      'scan-receipts-automatically'
+      "receipt-pdfs-to-excel",
+      "can-bank-statements-replace-receipts",
+      "organize-receipts-taxes-freelancer-guide"
     ]
   },
   {
@@ -3991,14 +4069,14 @@ export const blogPosts: readonly BlogPost[] = [
     path: '/blog/can-bank-statements-replace-receipts',
     category: 'Tax Guides',
     title: 'Can Bank Statements Replace Receipts for Taxes?',
-    seoTitle: 'Can Bank Statements Replace Receipts? U.S. Tax Guide',
+    seoTitle: 'Can I Use Bank Statements as Receipts for Taxes?',
     description:
-      'A bank statement can show payment. Learn how to recover a lost business receipt, document what is missing, and prepare your records for your accountant.',
+      'Can you use bank statements as receipts for taxes? See what the IRS accepts as payment evidence, what else to keep, and how to recover a missing receipt.',
     excerpt:
       'A bank statement can show you paid. If you lost the receipt, use the charge to find an itemized copy and give your accountant a clear record of anything still missing.',
     datePublished: '2026-07-16',
-    dateModified: '2026-11-10',
-    readTime: '8 min read',
+    dateModified: '2026-11-29',
+    readTime: '9 min read',
     image: '/assets/images/blog/bank-statements-vs-receipts.webp',
     imageWidth: 1897,
     imageHeight: 829,
@@ -4011,16 +4089,50 @@ export const blogPosts: readonly BlogPost[] = [
       duration: 'PT1M'
     },
     keywords: [
-      'can bank statements replace receipts for taxes',
-      'bank statements vs receipts',
-      'credit card statement proof of expense',
-      'missing business receipt'
+      "can I use bank statements as receipts for taxes",
+      "does the IRS accept bank statements as receipts",
+      "bank statements vs receipts",
+      "missing business receipt"
     ],
     intro: [
       `A bank statement can help prove that you paid, but it does not automatically replace an itemized receipt for U.S. business taxes. Your records also need to show what you bought and why it was a business expense. That can take a receipt, an invoice, a note, or a combination of documents.`,
       `If you have already lost the receipt, start with the charge amount and date. Search your email and order history, then ask the seller for an itemized copy. If you cannot recover it, keep the available records and flag the gap for your tax professional.`
     ],
     sections: [
+      {
+        id: 'short-answer',
+        title: 'Bank statements vs. receipts: what each record tells you',
+        blocks: [
+          {
+            "kind": "paragraph",
+            "text": "The IRS accepts certain legible bank and credit card statements as proof of payment. That does not make a statement a complete substitute for purchase details: payment alone does not establish a tax deduction. Preserve the itemized receipt or invoice and the business context as well.",
+            "source": {
+              "href": "https://www.irs.gov/publications/p583",
+              "label": "Check the IRS payment-evidence rules in Publication 583."
+            }
+          },
+          {
+            kind: 'paragraph',
+            text: `A statement records a payment. An itemized receipt describes a purchase. A business-purpose note explains how that purchase relates to your work. When your accountant asks, “What was this for?”, those are three different questions hiding inside one sentence.`
+          },
+          {
+            kind: 'table',
+            table: {
+              columns: ['Record', 'What it helps show', 'What may still be missing'],
+              rows: [
+                ['Bank or credit card statement', 'Payee or merchant description, date, and amount', 'Individual items and business purpose'],
+                ['Itemized receipt', 'Seller, items, quantities, tax, and total', 'Which job or activity the purchase supported'],
+                ['Invoice or order confirmation', 'Goods or services ordered and the price', 'Evidence that payment was completed'],
+                ['Business-purpose note', 'The client, project, or reason for the purchase', 'Independent evidence of the purchase and payment']
+              ]
+            }
+          },
+          {
+            kind: 'paragraph',
+            text: `Merchant descriptions can be abbreviated or use a name you do not recognize. The format varies; there is no single character limit that applies to every bank statement. Even a perfectly readable merchant name usually leaves you without the shopping list.`
+          }
+        ]
+      },
       {
         id: 'missing-receipt',
         title: 'Lost a business receipt? Get a copy and document what is missing',
@@ -4060,32 +4172,6 @@ export const blogPosts: readonly BlogPost[] = [
         ]
       },
       {
-        id: 'short-answer',
-        title: 'Bank statements vs. receipts: what each record tells you',
-        blocks: [
-          {
-            kind: 'paragraph',
-            text: `A statement records a payment. An itemized receipt describes a purchase. A business-purpose note explains how that purchase relates to your work. When your accountant asks, “What was this for?”, those are three different questions hiding inside one sentence.`
-          },
-          {
-            kind: 'table',
-            table: {
-              columns: ['Record', 'What it helps show', 'What may still be missing'],
-              rows: [
-                ['Bank or credit card statement', 'Payee or merchant description, date, and amount', 'Individual items and business purpose'],
-                ['Itemized receipt', 'Seller, items, quantities, tax, and total', 'Which job or activity the purchase supported'],
-                ['Invoice or order confirmation', 'Goods or services ordered and the price', 'Evidence that payment was completed'],
-                ['Business-purpose note', 'The client, project, or reason for the purchase', 'Independent evidence of the purchase and payment']
-              ]
-            }
-          },
-          {
-            kind: 'paragraph',
-            text: `Merchant descriptions can be abbreviated or use a name you do not recognize. The format varies; there is no single character limit that applies to every bank statement. Even a perfectly readable merchant name usually leaves you without the shopping list.`
-          }
-        ]
-      },
-      {
         id: 'the-86-dollar-example',
         title: 'The $86.40 example: from mystery charge to useful record',
         blocks: [
@@ -4111,7 +4197,7 @@ export const blogPosts: readonly BlogPost[] = [
       },
       {
         id: 'what-record-needs-to-show',
-        title: 'What the IRS says about proof of a business expense',
+        title: 'Does the IRS accept bank statements as receipts?',
         blocks: [
           {
             kind: 'paragraph',
@@ -4244,6 +4330,10 @@ export const blogPosts: readonly BlogPost[] = [
         answer: 'A statement can help establish payment, but it may leave out the item purchased and its business purpose. Keep the documents that complete the record, such as an itemized receipt, invoice, or order detail. The evidence needed depends on the expense and your circumstances.'
       },
       {
+        "question": "Does the IRS accept bank statements as receipts?",
+        "answer": "IRS Publication 583 allows certain financial account statements to establish payment. It also says payment alone does not establish a deduction. Keep purchase details and business-purpose evidence alongside the statement; the required records depend on the expense."
+      },
+      {
         question: 'Is a credit card statement enough to prove a business expense?',
         answer: 'It can support who was paid, the amount, and the transaction date. It does not automatically establish a deduction. Preserve purchase details and business context as well, and have unclear expenses reviewed by your tax professional.'
       },
@@ -4273,12 +4363,12 @@ export const blogPosts: readonly BlogPost[] = [
     title: 'Receipt Tracking for Delivery Drivers: What to Save for Taxes',
     seoTitle: 'Receipt Tracking for DoorDash and Uber Eats Drivers',
     description:
-      'Learn what receipts, payout statements, and mileage records to save for DoorDash, Uber Eats, Instacart, and other independent delivery work.',
+      'Keep delivery receipts, mileage logs, and payout records in one monthly routine. Includes a worked shift example for DoorDash, Uber Eats, and Instacart drivers.',
     excerpt:
       'Your delivery app tracks orders, not every cost of doing the work. Learn which records to preserve and how to build a five-minute end-of-shift routine.',
     datePublished: '2026-07-16',
-    dateModified: '2026-11-10',
-    readTime: '7 min read',
+    dateModified: '2026-11-29',
+    readTime: '8 min read',
     image: '/assets/images/blog/delivery-driver-receipts.webp',
     imageWidth: 1672,
     imageHeight: 941,
@@ -4410,6 +4500,65 @@ export const blogPosts: readonly BlogPost[] = [
         ]
       },
       {
+        "id": "worked-shift",
+        "title": "A worked shift: keep purchases and mileage separate",
+        "blocks": [
+          {
+            "kind": "paragraph",
+            "text": "Suppose an independent driver finishes a shift with a $28 fuel receipt, a $24 insulated-bag receipt, and a $12 phone-cable receipt. These fictional USD purchases total $64. That total describes money spent; it is not a calculated tax deduction."
+          },
+          {
+            "kind": "table",
+            "table": {
+              "columns": [
+                "Record",
+                "Save with it",
+                "Question for review"
+              ],
+              "rows": [
+                [
+                  "$28 fuel receipt",
+                  "The original and the vehicle it relates to",
+                  "Which permitted vehicle-expense method applies? Do not add gas again when using standard mileage."
+                ],
+                [
+                  "$24 insulated bag",
+                  "The itemized receipt and delivery-use note",
+                  "Was it used for the business, and was any part refunded?"
+                ],
+                [
+                  "$12 phone cable",
+                  "The original and any personal-use explanation",
+                  "Is it shared with personal use? Keep the allocation question visible."
+                ],
+                [
+                  "Mileage log",
+                  "Trip dates, destinations, purpose, miles, and annual totals",
+                  "Does the log distinguish work trips from personal travel and commuting?"
+                ],
+                [
+                  "Platform payout summary",
+                  "The matching period’s income and fee records",
+                  "Is this a payout figure or an income figure before adjustments?"
+                ]
+              ]
+            }
+          },
+          {
+            "kind": "paragraph",
+            "text": "Save all three originals and keep the mileage log separately. If you add a business-use percentage or tax-treatment column to a spreadsheet, label it as your own working note. ReceiptNest’s monthly CSV does not supply those decisions."
+          },
+          {
+            "kind": "paragraph",
+            "text": "Use the accountant checklist when you are ready to hand over the monthly records.",
+            "source": {
+              "href": "/blog/organize-receipts-for-accountant",
+              "label": "Prepare originals, a checked summary, and open questions."
+            }
+          }
+        ]
+      },
+      {
         id: 'end-of-shift',
         title: 'The five-minute end-of-shift receipt routine',
         blocks: [
@@ -4507,9 +4656,9 @@ export const blogPosts: readonly BlogPost[] = [
       }
     ],
     relatedSlugs: [
-      'organize-receipts-taxes-freelancer-guide',
-      'can-bank-statements-replace-receipts',
-      'scan-receipts-automatically'
+      "organize-receipts-for-accountant",
+      "organize-receipts-taxes-freelancer-guide",
+      "can-bank-statements-replace-receipts"
     ]
   },
   {

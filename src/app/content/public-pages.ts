@@ -39,7 +39,7 @@ export const publicPages: readonly PublicPage[] = [
     description: 'Turn receipt photos and PDFs into merchant, date, amount, and category records. Review the details, keep the original, and export to CSV.'
   },
   {
-    path: '/receipt-management-software', kind: 'workflow', label: 'Receipt management', updated: '2026-11-24',
+    path: '/receipt-management-software', kind: 'workflow', label: 'Receipt management', updated: '2026-11-29',
     title: 'Receipt Management Software for Small Business | ReceiptNest',
     description: 'Manage small-business receipts from photos, PDFs, and email. Review AI-extracted details, keep originals, and export a monthly CSV. Start with 50 receipts free.'
   },

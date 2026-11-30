@@ -25,3 +25,14 @@ gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.serv
 ```
 
 Compare production p50/p90/p95 on the same file types and comparable traffic before claiming an end-to-end improvement. Cold starts remain possible with minimum instances zero. Keeping a server warm requires separate approval of the recurring idle charge.
+
+
+## 27 November 2026 follow-up
+
+A read-only eight-day log sample contained 52 instrumented processing/model pairs. The current revision contributed 41 runs: median receipt-creation-to-worker-completion was 5.594 seconds (p95 9.370 seconds), excluding phone upload and client result delivery. Median extraction was 3.970 seconds, so millisecond final extraction is not demonstrated under unchanged model, image, and quality settings. Phase medians are not additive.
+
+The receipt state module still imported the entire email/HTML pipeline only for its version string. Version metadata now lives in `email-pipeline-version.ts`; email intelligence re-exports the identical `email-extraction-v6` value. Normal receipt workers no longer load email intelligence/content, Cheerio, or sanitize-html at startup. Email retry still loads its implementation when required.
+
+Alternated fresh Node 22 processes (two warmups plus 12 measured samples per variant) measured local median startup 132.4 → 82.8 ms, CPU 168.1 → 98.9 ms, RSS 93.0 → 80.0 MiB, and modules 798 → 535. This is a modest module-startup improvement, not a measured production end-to-end improvement. No model, prompt, input transport/bytes, image conversion, extraction parsing, validation, or runtime/scaling settings changed; no new API calls or warm instances were added.
+
+Verification: 17 offline contract/dependency checks passed, including comparisons with the previous compiled worker; the full backend suite passed 213 tests, with zero failures and one existing opt-in browser integration skipped. New tests protect both worker startup boundaries and shared email-version metadata. Do not rerun customer receipts or infer a production speedup from the local benchmark alone.

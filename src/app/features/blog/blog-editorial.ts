@@ -301,6 +301,10 @@ const editorial: Readonly<Record<string, BlogEditorial>> = {
       records
     ],
     workflows: [tax, csv, { href: '/blog/how-to-scan-receipts-for-taxes', label: 'Scan a business receipt with your phone' }],
+    quickLinks: [
+      { href: '/blog/how-long-to-keep-receipts', fragment: 'short-answer', label: 'Compare receipt retention periods' },
+      { href: '/blog/how-long-to-keep-receipts', fragment: 'three-or-seven-years', label: 'Do you need 3 years or 7 years?' }
+    ],
     cta: { label: 'Save a readable copy of your first receipt', body: 'Photograph one receipt while it is still readable and check that you can find it by merchant and month.' }
   },
   'how-to-sort-a-shoebox-of-receipts': {
@@ -347,6 +351,7 @@ const editorial: Readonly<Record<string, BlogEditorial>> = {
     workflows: [tax, { href: '/receipt-management-software', label: 'Build a repeatable month-end receipt handoff' }, { href: '/blog/organize-receipts-taxes-freelancer-guide', label: 'Organize a full year of freelance tax receipts' }, email],
     quickLinks: [
       { href: '/blog/organize-receipts-for-accountant', fragment: 'checklist', label: 'Jump to the handoff checklist' },
+      { href: '/blog/organize-receipts-for-accountant', fragment: 'handoff-folder', label: 'Copy the folder and handoff message' },
       { href: '/receipt-to-csv', label: 'See and download a sample CSV' }
     ],
     cta: { label: 'Prepare your first month of receipts', body: 'Start with one month. Save the originals, check the extracted fields, and export a summary in the format your accountant expects.' }
@@ -384,18 +389,25 @@ const editorial: Readonly<Record<string, BlogEditorial>> = {
     note: taxNote + ' The $86.40 purchase is a fictional illustration from our Paper Trail video, not a customer record.',
     sources: [records, { href: 'https://www.irs.gov/publications/p583', label: 'IRS Publication 583: payment evidence and electronic records' }, retention],
     workflows: [scanner, tax, { href: '/blog/organize-receipts-for-accountant', label: 'See how to flag an unresolved purchase for your accountant' }, { href: '/blog/match-receipts-to-bank-statements', label: 'Match a month of receipts to posted statement purchases' }],
-    quickLinks: [{ href: '/blog/can-bank-statements-replace-receipts', fragment: 'missing-receipt', label: 'Lost a business receipt? Jump to the recovery steps' }],
+    quickLinks: [
+      { href: '/blog/can-bank-statements-replace-receipts', fragment: 'what-record-needs-to-show', label: 'Check what the IRS accepts' },
+      { href: '/blog/can-bank-statements-replace-receipts', fragment: 'missing-receipt', label: 'Lost a business receipt? Jump to the recovery steps' }
+    ],
     cta: { label: 'Save the receipt you recovered', body: 'Upload the duplicate or forward the confirmation email. Check it against the payment and keep the original with the receipt record.' }
   },
   'receipt-tracking-delivery-drivers': {
-    note: taxNote,
+    note: taxNote + ' The shift purchases and amounts are fictional examples. They illustrate record organization, not a calculated deduction.',
     sources: [
       records,
       { href: 'https://www.irs.gov/businesses/gig-economy-tax-center', label: 'IRS: gig economy income and records' },
       { href: 'https://www.irs.gov/taxtopics/tc510', label: 'IRS: business vehicle expenses, mileage methods, and records' },
       { href: 'https://www.irs.gov/tax-professionals/standard-mileage-rates', label: 'IRS: mileage rates by year and date' }
     ],
-    workflows: [{ href: '/receipt-tracker', label: 'Build an end-of-shift receipt routine' }, csv],
+    workflows: [{ href: '/receipt-tracker', label: 'Build an end-of-shift receipt routine' }, csv, { href: '/blog/organize-receipts-for-accountant', label: 'Prepare your monthly driver records for an accountant' }],
+    quickLinks: [
+      { href: '/blog/receipt-tracking-delivery-drivers', fragment: 'records-to-save', label: 'Check which receipts to save' },
+      { href: '/blog/receipt-tracking-delivery-drivers', fragment: 'worked-shift', label: 'See the worked delivery shift' }
+    ],
     cta: { label: 'Save a receipt from your next shift', body: 'Start with one work purchase. Check its details and keep it available for your weekly review.' }
   },
   'organize-receipts-taxes-freelancer-guide': {

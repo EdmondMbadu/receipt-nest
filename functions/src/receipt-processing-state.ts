@@ -1,7 +1,7 @@
 import * as admin from "firebase-admin";
 import { createHash } from "node:crypto";
 import { diagnoseReceipt, emailRetrySource, mergeRetryValues, missingReceiptFields, RECEIPT_MODEL_ID, RECEIPT_PIPELINE_VERSION, RECEIPT_STUCK_MS, receiptValues } from "./receipt-issue-policy";
-import { EMAIL_EXTRACTION_PIPELINE_VERSION } from "./email-intelligence";
+import { EMAIL_EXTRACTION_PIPELINE_VERSION } from "./email-pipeline-version";
 
 export function issueRefFor(userId: string, receiptId: string) {
   return admin.firestore().collection("receiptIssues").doc(createHash("sha256").update(`${userId}/${receiptId}`).digest("hex"));
