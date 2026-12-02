@@ -41,6 +41,8 @@ test('a forwarded SunStrong payment confirmation supports USD and its labeled pa
   assert.equal(result.currency.value, 'USD');
   assert.equal(result.date.value, '2026-11-10');
   assert.match(result.date.rawText, /Payment Date.*11\/10\/2026/i);
+  assert.deepEqual(validateEmailValues({merchant: 'Bill Charge', uncertainFields: ['total', 'currency', 'date', 'transaction']},
+    body, 'customer@example.com').reviewReasons, []);
   assert.equal(validate(body.replace('866-279-5421', '866-111-2222')).currency, undefined);
   assert.equal(validate(body.replace('NOREPLY@myaccountinfo.com', 'merchant@example.com')).currency, undefined);
   assert.equal(validate(body.replace('Payment Date:', 'Scheduled Payment Date:')).date, undefined);
@@ -145,6 +147,16 @@ test('card alert evidence leaves conflicting amounts, ambiguous currency and unr
   assert.equal(validate(cardAlertText.replace('You made a purchase of', 'Your pending authorization is for')).totalAmount, undefined);
   assert.equal(validate(cardAlertText + '\nGrand total 125.00 USD').totalAmount, undefined);
   assert.equal(validate(cardAlertText.replace('11/07/2026', 'February 30, 2026')).date, undefined);
+});
+
+test('verified card confirmation keeps resolving values when AI reports uncertainty about them', () => {
+  const result = validateEmailValues({total: 999, date: '2026-11-15', category: 'Subscriptions',
+    uncertainFields: ['total', 'currency', 'date', 'merchant', 'transaction']}, cardAlertText, 'customer@example.com');
+  assert.deepEqual(result.reviewReasons, []);
+  assert.equal(result.totalAmount.value, 100);
+  assert.equal(result.currency.value, 'USD');
+  assert.equal(result.date.value, '2026-11-07');
+  assert.equal(result.supplierName.value, 'EXAMPLE *SUBSCRIPTION');
 });
 
 const zelle = require('./fixtures/forwarded-zelle.cjs').source;

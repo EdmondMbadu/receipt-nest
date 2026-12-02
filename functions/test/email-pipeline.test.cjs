@@ -56,6 +56,55 @@ test('ordinary purchase emails use one AI call, supported source evidence and co
   assert.equal(receipt.status,'final');assert.equal(receipt.extraction.source,'gemini');
 });
 
+test('AI prose ingestion and archived retry use one call each and preserve the specific service merchant', async t => {
+  const h = harness(t, {'receiptForwardingAliases/customer': {userId: 'owner'}, 'users/owner': {subscriptionPlan: 'pro'},
+    'users/owner/merchants/play': {canonicalName: 'Google Play', aliases: ['Google Play']}});
+  process.env.RECEIPT_INBOUND_DOMAIN = 'inbound.example.com';
+  process.env.EMAIL_INGEST_WEBHOOK_KEY = 'test-key';
+  const {source, parsed} = require('./fixtures/forwarded-payment-prose.cjs');
+  const {VertexAI} = require('@google-cloud/vertexai');
+  const original = VertexAI.prototype.getGenerativeModel;
+  let calls = 0;
+  VertexAI.prototype.getGenerativeModel = config => {
+    assert.equal(config.model, 'gemini-2.5-flash');
+    assert.equal(config.generationConfig.maxOutputTokens, 1600);
+    return {generateContent: async () => {
+      calls++;
+      // Real models often quote just the value; source-context checks still apply.
+      return {response: {candidates: [{content: {parts: [{text: JSON.stringify({...parsed,
+        totalEvidence: '$12.34', dateEvidence: 'Nov 7, 2026'})}]}}]}};
+    }};
+  };
+  t.after(() => {VertexAI.prototype.getGenerativeModel = original;});
+  let status;
+  const res = {status(value) {status = value; return this;}, json() {return this;}, send() {return this;}};
+  const req = {method: 'POST', headers: {'content-type': 'application/json'}, query: {key: 'test-key'},
+    body: {...source, from: source.sender, to: source.recipient, 'message-id': '<prose@example.com>'}};
+  await inboundEmailWebhook(req, res);
+  assert.equal(status, 200);
+  assert.equal(calls, 1);
+  const receipt = [...h.documents].find(([path]) => path.startsWith('users/owner/receipts/'))[1];
+  assert.equal(receipt.status, 'final');
+  assert.equal(receipt.totalAmount, 12.34);
+  assert.equal(receipt.currency, 'USD');
+  assert.equal(receipt.date, '2026-11-07');
+  assert.equal(receipt.merchant.canonicalName, 'Google Cloud');
+  assert.equal(receipt.extraction.pipelineVersion, 'email-extraction-v7');
+  assert.equal(receipt.extraction.model, 'gemini-2.5-flash');
+  assert.equal(receipt.extraction.proposal.total, 12.34);
+  assert.equal(receipt.extraction.proposal.totalEvidence, '$12.34');
+  assert.equal(receipt.email.renderStatus, 'queued');
+  assert.ok(h.files.has(receipt.email.documentStoragePath));
+  await inboundEmailWebhook(req, res);
+  assert.equal(calls, 1);
+  const {extractArchivedEmail} = require('../lib/email-ingest');
+  const retry = await extractArchivedEmail('owner', source);
+  assert.equal(calls, 2);
+  assert.equal(retry.totalAmount, 12.34);
+  assert.equal(retry.merchant.canonicalName, 'Google Cloud');
+  assert.deepEqual(retry.extraction.reviewReasons, []);
+});
+
 test('completed Zelle email uses zero AI calls, archives its source and queues PDF without waiting for rendering', async t => {
   const h = harness(t, {'receiptForwardingAliases/customer': {userId: 'owner'}, 'users/owner': {subscriptionPlan: 'pro'}});
   process.env.RECEIPT_INBOUND_DOMAIN = 'inbound.example.com';

@@ -6,7 +6,9 @@ import { VertexAI } from "@google-cloud/vertexai";
 import { simpleParser } from "mailparser";
 import Busboy from "busboy";
 import { buildEmailHtml, emailExtractionText, EMAIL_PIPELINE_VERSION, MAX_EMAIL_SOURCE_BYTES, type EmailDocumentSource } from "./email-content";
-import { emailExtractionPrompt, validateEmailValues, type EmailValues } from "./email-intelligence";
+import { emailDate, emailExtractionPrompt, emailMoney, validateEmailValues, type EmailValues } from "./email-intelligence";
+import { EMAIL_EXTRACTION_PIPELINE_VERSION } from "./email-pipeline-version";
+import { cleanEmailMerchantName, matchEmailMerchant } from "./email-merchant";
 import * as crypto from "crypto";
 import type { Request } from "express";
 import sharp from "sharp";
@@ -66,6 +68,9 @@ interface InboundEmailPayload {
 interface EmailExtractionResult extends EmailValues {
   source: "gemini" | "manual" | "email_rules";
   processedAt: admin.firestore.FieldValue;
+  pipelineVersion: string;
+  model: string | null;
+  proposal?: Record<string, unknown>;
 }
 
 interface ReceiptMerchant {
@@ -573,9 +578,23 @@ async function saveTextOnlyReceipt(
 }
 
 async function extractFromEmailContent(subject: string, sender: string, text: string): Promise<EmailExtractionResult> {
+  const started = performance.now();
+  const finish = (values: EmailValues, source: EmailExtractionResult["source"], parsed?: Record<string, unknown>): EmailExtractionResult => {
+    const metadata = { source, pipelineVersion: EMAIL_EXTRACTION_PIPELINE_VERSION, model: source === "gemini" ? "gemini-2.5-flash" : null };
+    logger.info("Email extraction completed", { ...metadata, durationMs: Math.round(performance.now() - started),
+      outcome: values.reviewReasons.length ? "needs_review" : "final", reviewReasons: values.reviewReasons });
+    const proposal = parsed ? {
+      total: emailMoney(parsed.total) ?? null, date: emailDate(parsed.date) ?? null,
+      uncertainFields: Array.isArray(parsed.uncertainFields) ? parsed.uncertainFields.filter(value =>
+        ["total", "currency", "date", "merchant", "transaction"].includes(value)).slice(0, 5) : [],
+      ...Object.fromEntries(["currency", "merchant", "totalEvidence", "dateEvidence", "currencyEvidence", "currencyContext"]
+        .map(key => [key, typeof parsed[key] === "string" ? (parsed[key] as string).slice(0, 500) : null])),
+    } : undefined;
+    return { ...values, ...metadata, ...(proposal ? {proposal} : {}), processedAt: admin.firestore.FieldValue.serverTimestamp() };
+  };
   const labeled = validateEmailValues({}, text, sender);
   if (labeled.transactionType === "money_transfer" && !labeled.reviewReasons.length) {
-    return { ...labeled, source: "email_rules", processedAt: admin.firestore.FieldValue.serverTimestamp() };
+    return finish(labeled, "email_rules");
   }
   let parsed: Record<string, unknown> = {};
   let source: "gemini" | "manual" = "manual";
@@ -588,7 +607,7 @@ async function extractFromEmailContent(subject: string, sender: string, text: st
     parsed = parseJsonPayload(result.response.candidates?.[0]?.content?.parts?.[0]?.text || "");
     source = "gemini";
   } catch (error) { logger.warn("Email AI extraction unavailable; validating labeled source fields", { error }); }
-  return { ...validateEmailValues(parsed, text, sender), source, processedAt: admin.firestore.FieldValue.serverTimestamp() };
+  return finish(validateEmailValues(parsed, text, sender), source, source === "gemini" ? parsed : undefined);
 }
 
 export async function loadArchivedEmail(path: string): Promise<EmailDocumentSource> {
@@ -911,45 +930,15 @@ async function normalizeMerchant(
 ): Promise<ReceiptMerchant> {
   const db = admin.firestore();
 
-  const cleanedName = rawName
-    .replace(/[#\d]+$/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(" ")
-    .slice(0, 3)
-    .join(" ");
-
-  const canonicalName = cleanedName || rawName;
+  const canonicalName = cleanEmailMerchantName(rawName) || rawName;
   const merchantsRef = db.collection(`users/${userId}/merchants`);
   const snapshot = await merchantsRef.get();
 
-  for (const doc of snapshot.docs) {
-    const merchant = doc.data();
-    const aliases: string[] = merchant.aliases || [];
-    if (aliases.some((a) => a.toLowerCase() === rawName.toLowerCase())) {
-      return {
-        canonicalId: doc.id,
-        canonicalName: merchant.canonicalName,
-        rawName,
-        matchConfidence: 1,
-        matchedBy: "alias",
-      };
-    }
-
-    if (
-      aliases.some((a) =>
-        a.toLowerCase().includes(canonicalName.toLowerCase()) ||
-        canonicalName.toLowerCase().includes(a.toLowerCase())
-      )
-    ) {
-      return {
-        canonicalId: doc.id,
-        canonicalName: merchant.canonicalName,
-        rawName,
-        matchConfidence: 0.8,
-        matchedBy: "fuzzy",
-      };
-    }
+  const matched = matchEmailMerchant(rawName, snapshot.docs.map(doc => ({
+    id: doc.id, canonicalName: doc.get("canonicalName") as string, aliases: doc.get("aliases") as string[] | undefined,
+  })));
+  if (matched) {
+    return { canonicalId: matched.id, canonicalName: matched.canonicalName, rawName, matchConfidence: 1, matchedBy: "alias" };
   }
 
   const merchantRef = await merchantsRef.add({

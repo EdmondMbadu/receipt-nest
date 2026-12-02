@@ -25,9 +25,9 @@ test('receipt workers do not load the email HTML pipeline for version metadata',
   }
 });
 
-test('email retry history and email extraction share the unchanged pipeline version', () => {
+test('email retry history and email extraction share the current pipeline version', () => {
   const metadata = require('../lib/email-pipeline-version');
   const email = require('../lib/email-intelligence');
-  assert.equal(metadata.EMAIL_EXTRACTION_PIPELINE_VERSION, 'email-extraction-v6');
+  assert.equal(metadata.EMAIL_EXTRACTION_PIPELINE_VERSION, 'email-extraction-v7');
   assert.equal(email.EMAIL_EXTRACTION_PIPELINE_VERSION, metadata.EMAIL_EXTRACTION_PIPELINE_VERSION);
 });

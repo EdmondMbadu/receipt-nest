@@ -68,6 +68,47 @@ USCIS Pay.gov credit/debit card confirmations support their labeled **Transactio
 
 Completed Wells Fargo Zelle confirmations support **You sent $… to …** and the following **Date**. This rule requires the original Wells Fargo alerts sender, Zelle activity link text, masked source account and confirmation number before interpreting dollars as USD and numeric dates in US order. Complete matches use the existing transfer path without AI; requests, incoming/scheduled payments, conflicting amounts and missing/invalid transaction dates remain subject to review. They use **Money transfers** without inferring a purpose, fees or the amount received.
 
+## AI interpretation and source validation (extraction v7)
+
+The AI interprets transaction meaning in its existing single call. Amounts and
+dates can come from prose, tables or unfamiliar wording; they do not need a
+merchant-specific positive phrase. Code verifies exact source quotations, whole
+numeric amounts, valid calendar dates, supported currencies and contradictions.
+Forwarding headers and comments cannot provide transaction evidence. Checking
+the surrounding source clause prevents a bare quoted value from hiding a
+pending payment, subtotal, balance, scheduled date or availability date.
+
+Explicit currency codes and qualified symbols take precedence. An ambiguous
+dollar/yen symbol requires separately quoted payment-account or processor
+jurisdiction context interpreted by the AI. A symbol, a global merchant's
+headquarters or the forwarder's address alone does not establish currency.
+Unresolved or conflicting fields remain in review. Named calendar months use
+cached locale data; ambiguous numeric dates are not guessed.
+
+Existing verified transfer, bank-alert, USCIS and SunStrong rules retain their
+source checks and arithmetic safeguards. Complete supported transfers still
+skip AI. No additional model call, network lookup or PDF wait is introduced.
+Email merchant matching uses complete names and explicit aliases rather than
+substring matching, preserving distinctions between a parent brand and its
+services.
+
+New extractions store the model, pipeline version and bounded AI proposal beside
+validated values. `Email extraction completed` logs include timing, outcome and
+review reasons without receipt text or financial values. This distinguishes
+model omissions from validation failures when investigating a new format.
+
+For another format failure, add a synthetic source and AI proposal regression
+covering both the valid transaction and misleading alternatives. Prefer fixing
+general evidence validation over adding another merchant phrase. The email
+pipeline tests enforce one AI call for ordinary receipts, zero for supported
+transfers, idempotent delivery, preserved archives and the same archived retry
+behavior. Live model accuracy and latency checks should use synthetic content;
+unit tests do not call the provider.
+
+Deploy `inboundEmailWebhook` and `processAdminReceiptRetry` together for an
+extraction change. Existing receipts are not automatically rewritten; the admin
+retry workflow preserves manual edits, existing PDFs and processing history.
+
 ## Verification and deployment
 
 ```sh
