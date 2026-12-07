@@ -68,7 +68,7 @@ USCIS Pay.gov credit/debit card confirmations support their labeled **Transactio
 
 Completed Wells Fargo Zelle confirmations support **You sent $… to …** and the following **Date**. This rule requires the original Wells Fargo alerts sender, Zelle activity link text, masked source account and confirmation number before interpreting dollars as USD and numeric dates in US order. Complete matches use the existing transfer path without AI; requests, incoming/scheduled payments, conflicting amounts and missing/invalid transaction dates remain subject to review. They use **Money transfers** without inferring a purpose, fees or the amount received.
 
-## AI interpretation and source validation (extraction v7)
+## AI interpretation and source validation (extraction v8)
 
 The AI interprets transaction meaning in its existing single call. Amounts and
 dates can come from prose, tables or unfamiliar wording; they do not need a
@@ -104,6 +104,15 @@ pipeline tests enforce one AI call for ordinary receipts, zero for supported
 transfers, idempotent delivery, preserved archives and the same archived retry
 behavior. Live model accuracy and latency checks should use synthetic content;
 unit tests do not call the provider.
+
+Transaction-date labels and adjacent values can occupy separate lines after
+HTML table extraction. Delimiter-only cells stay attached to their date value;
+other labeled fields, invalid dates and conflicting dates still require review.
+Attachment extraction (receipt v3) reads all pages and prioritizes completed
+payments over a zero balance due, retaining the quoted amount and date evidence.
+When a paid invoice supplies a payment date, that date takes precedence over its
+issue date, due date and service period. Email bodies and attachments retain
+their separate original sources and use the same admin retry workflow.
 
 Deploy `inboundEmailWebhook` and `processAdminReceiptRetry` together for an
 extraction change. Existing receipts are not automatically rewritten; the admin

@@ -100,6 +100,35 @@ test('AI dates must match a single valid source date and cannot be inferred from
   assert.deepEqual(emailEvidenceDates('7 noviembre 2026'), ['2026-11-07']);
 });
 
+test('transaction dates survive table labels and values on separate lines', () => {
+  for (const dateRow of [
+    'Transaction Date: |\nFriday, December 4, 2026 |',
+    'Receipt date\n|\nDecember 4, 2026 |',
+    'Invoice date: | December 4, 2026 |',
+  ]) {
+    const body = `Example Learning\n${dateRow}\nTotal | 5.00 | USD\nAppointment: December 18, 2026`;
+    const result = validateEmailValues({merchant: 'Example Learning', total: 5, currency: 'USD',
+      date: '2026-12-04', dateEvidence: 'Transaction Date: | Friday, December 4, 2026',
+      transactionType: 'purchase'}, body, '');
+    assert.deepEqual(result.reviewReasons, [], dateRow);
+    assert.equal(result.date.value, '2026-12-04');
+  }
+});
+
+test('split date rows retain ambiguity and conflict checks without consuming another field', () => {
+  for (const row of [
+    'Transaction Date: |\n04/05/2026 |',
+    'Transaction Date: |\nFebruary 30, 2026 |',
+    'Transaction Date: |\nReceipt date: December 5, 2026',
+    'Transaction Date: |\nDecember 4, 2026 |\nReceipt date: |\nDecember 5, 2026 |',
+  ]) {
+    const result = validateEmailValues({merchant: 'Example Learning', date: '2026-12-04',
+      dateEvidence: 'December 4, 2026'}, `Example Learning\n${row}\nTotal | 5.00 | USD`, '');
+    assert.equal(result.date, undefined, row);
+    assert.ok(result.reviewReasons.includes('Missing or ambiguous transaction date'), row);
+  }
+});
+
 test('forwarder comments and nested delivery headers cannot ground AI proposals', () => {
   const forwarded = `I paid 999 USD on 2026-11-08.\n---------- Forwarded message ---------\nFrom: store@example.com\nDate: 2026-11-08\nSubject: Invoice date: 2026-11-08\nTo: customer@example.com\n\n${statement}`;
   const body = emailEvidenceBody(forwarded);

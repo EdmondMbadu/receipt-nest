@@ -89,7 +89,7 @@ test('AI prose ingestion and archived retry use one call each and preserve the s
   assert.equal(receipt.currency, 'USD');
   assert.equal(receipt.date, '2026-11-07');
   assert.equal(receipt.merchant.canonicalName, 'Google Cloud');
-  assert.equal(receipt.extraction.pipelineVersion, 'email-extraction-v7');
+  assert.equal(receipt.extraction.pipelineVersion, 'email-extraction-v8');
   assert.equal(receipt.extraction.model, 'gemini-2.5-flash');
   assert.equal(receipt.extraction.proposal.total, 12.34);
   assert.equal(receipt.extraction.proposal.totalEvidence, '$12.34');
@@ -145,6 +145,35 @@ test('completed Zelle email uses zero AI calls, archives its source and queues P
   assert.equal(retry.date, '2026-11-07');
   assert.deepEqual(retry.extraction.reviewReasons, []);
   assert.equal(calls, 0);
+});
+
+test('split table transaction dates finalize during email ingestion and archived retry', async t => {
+  const h = harness(t, {'receiptForwardingAliases/customer': {userId:'owner'}, 'users/owner': {subscriptionPlan:'pro'}});
+  process.env.RECEIPT_INBOUND_DOMAIN = 'inbound.example.com'; process.env.EMAIL_INGEST_WEBHOOK_KEY = 'test-key';
+  const {VertexAI} = require('@google-cloud/vertexai');
+  const original = VertexAI.prototype.getGenerativeModel;
+  let calls = 0;
+  VertexAI.prototype.getGenerativeModel = () => ({generateContent: async () => {
+    calls++;
+    return {response:{candidates:[{content:{parts:[{text:JSON.stringify({
+      merchant:'Example Learning',total:5,currency:'USD',date:'2026-12-04',category:'Education',transactionType:'purchase',
+      totalEvidence:'Total | 5.00 | USD',dateEvidence:'Transaction Date: | Friday, December 4, 2026',uncertainFields:[],
+    })}]}}]}};
+  }});
+  t.after(() => {VertexAI.prototype.getGenerativeModel = original;});
+  const source = {subject:'Payment confirmation',sender:'Example Learning <billing@example.com>',recipient:'customer@inbound.example.com',text:'',
+    html:'<p>Example Learning</p><table><tr><td>Transaction Date:</td><td><div>Friday, December 4, 2026</div></td></tr><tr><td>Total</td><td>5.00</td><td>USD</td></tr></table><p>Appointment: December 18, 2026</p>'};
+  let status;
+  const res = {status(value){status=value;return this;},json(){return this;},send(){return this;}};
+  await inboundEmailWebhook({method:'POST',headers:{'content-type':'application/json'},query:{key:'test-key'},
+    body:{...source,from:source.sender,to:source.recipient,'message-id':'<table-date@example.com>'}}, res);
+  assert.equal(status, 200); assert.equal(calls, 1);
+  const receipt = [...h.documents].find(([path]) => path.startsWith('users/owner/receipts/'))[1];
+  assert.equal(receipt.status, 'final'); assert.equal(receipt.date, '2026-12-04'); assert.equal(receipt.totalAmount, 5);
+  assert.equal(receipt.category.id, 'education'); assert.deepEqual(receipt.extraction.reviewReasons, []);
+  const {extractArchivedEmail} = require('../lib/email-ingest');
+  const retry = await extractArchivedEmail('owner', source);
+  assert.equal(calls, 2); assert.equal(retry.date, '2026-12-04'); assert.deepEqual(retry.extraction.reviewReasons, []);
 });
 
 test('malformed AI output leaves a reviewable receipt and never invents merchant/currency/date',async t=>{

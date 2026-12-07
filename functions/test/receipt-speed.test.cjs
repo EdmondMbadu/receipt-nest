@@ -69,6 +69,25 @@ test('worker retains extraction and validation contracts for originals, failures
       if(before){assert.deepEqual(after.result,before.result);assert.equal(request.request.contents[0].parts[1].text,before.requests[0].request.contents[0].parts[1].text);}
     });
   }
+  await t.test('paid invoices retain the completed payment and date instead of the zero balance or issue date', async () => {
+    const after = await run(worker, {
+      input: {userId:'u', source:'email', email:{ingestMode:'attachment'}, file:{storagePath:'users/u/receipts/invoice.pdf',mimeType:'application/pdf'}},
+      response: JSON.stringify({total:19.95,totalEvidence:'Payments $19.95',balanceDue:0,
+        merchant:'Example Mail',date:'2026-12-03',dateEvidence:'Electronic 03-Dec-2026 CreditCard $19.95',
+        currency:'USD',category:'Subscriptions'}),
+    });
+    assert.equal(after.requests.length, 1);
+    const prompt = after.requests[0].request.contents[0].parts[1].text;
+    assert.match(prompt, /Read every page/);
+    assert.match(prompt, /Balance Due\/Amount Due is the unpaid remainder, not the payment/);
+    assert.match(prompt, /Prefer the completed payment's date/);
+    assert.equal(after.result.proposed.totalAmount, 19.95);
+    assert.equal(after.result.proposed.date, '2026-12-03');
+    assert.equal(after.result.proposed.extraction.totalAmount.rawText, 'Payments $19.95');
+    assert.equal(after.result.proposed.extraction.date.rawText, 'Electronic 03-Dec-2026 CreditCard $19.95');
+    const empty = await run(worker, {response:JSON.stringify({total:0,balanceDue:0,merchant:'Example Mail'})});
+    assert.equal(empty.result.proposed.totalAmount, undefined);
+  });
   for(const message of ['429 quota exceeded','GCS read deadline exceeded','503 unavailable'])await t.test(message,async()=>{
     const value=await run(worker,{modelError:message});
     assert.equal(value.requests.length,1);assert.equal(value.downloads,1);assert.ok(value.result.failure);

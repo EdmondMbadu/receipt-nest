@@ -203,16 +203,21 @@ async function extractWithGemini(
 
 {
   "total": 123.45,
+  "totalEvidence": "Amount Paid $123.45",
   "merchant": "Store Name",
   "date": "2024-01-15",
+  "dateEvidence": "Payment date: January 15, 2024",
   "currency": "USD",
   "category": "Groceries"
 }
 
 Instructions:
-- total: The FINAL total amount paid. Look for "TOTAL", "GRAND TOTAL", "AMOUNT DUE", "BALANCE". This is the number AFTER tax is added. Do NOT use subtotal or tax amount.
+- Read every page, including tax and payment summaries on later pages.
+- total: The FINAL total amount paid, including tax. Prefer an explicit completed "Payments", "Amount Paid", "Paid", "Amount Charged" or payment-summary amount. A paid invoice can show Payments 19.95 and Balance Due 0.00: total is 19.95, never the zero outstanding balance. Balance Due/Amount Due is the unpaid remainder, not the payment. Without completed-payment evidence, use the document's final invoice/order/grand total including tax. Never substitute subtotal, tax, credits, a future/scheduled payment or an unrelated account balance. Return null if no supported total exists; do not choose the largest number.
+- totalEvidence: Quote the source label and amount supporting total. For a paid invoice use its payment row, not its balance due.
 - merchant: The store or business name, usually at the top of the receipt. Remove any store numbers like "#1234".
-- date: The transaction date in YYYY-MM-DD format.
+- date: The actual transaction/payment date in YYYY-MM-DD format. Prefer the completed payment's date when a payment summary is present, even if the invoice has an earlier issue date. Otherwise use the purchase/transaction date, then invoice date. Never use due dates, service-period boundaries, appointment dates or delivery dates.
+- dateEvidence: Quote the source label and date supporting date.
 - currency: Default to "USD" for US receipts.
 - category: Classify the receipt into EXACTLY one of these categories: ${categoryList}. Examine the line items, merchant name, and overall context of the receipt to determine the best fit. Use "Other" ONLY if none of the categories fit.
 
@@ -371,10 +376,10 @@ Return ONLY the JSON object, no other text.`;
   };
 
   if (totalValue !== undefined && totalValue > 0) {
-    extractionResult.totalAmount = { value: totalValue, confidence, rawText: String(totalValue) };
+    extractionResult.totalAmount = { value: totalValue, confidence, rawText: typeof parsed.totalEvidence === "string" ? parsed.totalEvidence.slice(0, 500) : String(totalValue) };
   }
   if (dateValue) {
-    extractionResult.date = { value: dateValue, confidence };
+    extractionResult.date = { value: dateValue, confidence, ...(typeof parsed.dateEvidence === "string" ? { rawText: parsed.dateEvidence.slice(0, 500) } : {}) };
   }
   if (merchantValue) {
     extractionResult.supplierName = { value: merchantValue, confidence, rawText: merchantValue };

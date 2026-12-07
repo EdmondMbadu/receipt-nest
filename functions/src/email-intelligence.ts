@@ -283,7 +283,21 @@ export function validateEmailValues(parsed: Record<string, unknown>, text: strin
   if (transfer && total && principal && fees && currency && principal.currency === currency && fees.currency === currency
       && Math.round(total.value * 100) !== Math.round(principal.value * 100) + Math.round(fees.value * 100)) reasons.push("Transfer amount plus fees does not match total paid");
   const usFormat = /\bUNITED STATES\b/i.test(body) && currency === "USD";
-  const dateLines = [...body.matchAll(/^(?:(?:date of transactions?|transaction date|purchase date|order date|invoice date|receipt date)\s*[|:]*\s*[^\n]+|\s*date\s*\|\s*[^\n]+)/gim)].map(match => match[0]);
+  // Email tables often put a label and its value on separate lines. Keep the
+  // adjacent value with its label; a delimiter-only cell is not a date value.
+  const lines = body.split("\n").map(line => line.trim()).filter(line => /[^|\s]/.test(line));
+  const dateLabel = /^(?:(?:date of transactions?|transaction date|purchase date|order date|invoice date|receipt date)(?=$|[\s:|])|date(?=\s*\|))[ \t:|]*(.*)$/i;
+  const dateLines = lines.flatMap((line, index) => {
+    const match = line.match(dateLabel);
+    if (!match) return [];
+    if (/[^|\s]/.test(match[1])) return [line];
+    const next = lines[index + 1] || "";
+    // Never take another labeled field (such as an appointment or due date)
+    // as the value of an empty transaction-date cell.
+    const anotherField = /^[\p{L}][\p{L} \t]*[:|]/u.test(next.replace(/[|\s]+$/, ""));
+    return [!anotherField && !dateLabel.test(next) && !unrelatedDateEvidence(next)
+      ? `${line}\n${next}` : line];
+  });
   const labeledDates = dateLines.map(line => emailEvidenceDates(line, usFormat));
   const distinctDates = [...new Set(labeledDates.flat())];
   const validLabelDate = labeledDates.length > 0 && labeledDates.every(dates => dates.length === 1) && distinctDates.length === 1;

@@ -1,7 +1,7 @@
 /** Shared diagnosis and retry policy. No Firebase dependencies so historical receipts are testable. */
 export const RECEIPT_STUCK_MS = 10 * 60 * 1000;
 export const RECEIPT_MODEL_ID = "gemini-2.5-flash";
-export const RECEIPT_PIPELINE_VERSION = "receipt-extraction-v2";
+export const RECEIPT_PIPELINE_VERSION = "receipt-extraction-v3";
 export type IssueKind = "pending" | "failed" | "stuck" | "incomplete";
 export type IssueCause = "service_error" | "file_problem" | "unreadable_image" | "extraction_mistake" | "classification_mistake" | "unknown";
 export const ISSUE_CAUSES: IssueCause[] = ["service_error", "file_problem", "unreadable_image", "extraction_mistake", "classification_mistake", "unknown"];
