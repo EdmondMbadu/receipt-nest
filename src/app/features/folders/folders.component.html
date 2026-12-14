@@ -359,7 +359,7 @@
                         [class.picker-tile--selected]="isReceiptSelected(receipt.id)">
                         <div class="relative h-full w-full overflow-hidden rounded-[0.8rem]">
                           @if (getImageUrl(receipt)) {
-                            <img [src]="getImageUrl(receipt)" [alt]="receipt.file.originalName" class="h-full w-full object-cover" loading="lazy" />
+                            <img [src]="getImageUrl(receipt)" [class.object-top]="!!receipt.scan" [alt]="receipt.file.originalName" class="h-full w-full object-cover" loading="lazy" />
                           } @else {
                             <div class="flex h-full w-full items-center justify-center bg-slate-100 text-lg dark:bg-slate-800">🧾</div>
                           }

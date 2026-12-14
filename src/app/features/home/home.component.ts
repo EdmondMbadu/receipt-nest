@@ -15,7 +15,7 @@ import { OnboardingComponent } from '../../components/onboarding/onboarding.comp
 import { takeFirstReceiptEntry } from '../../utils/first-receipt-entry';
 import { shouldIntroduceGuide, canResumeGuide, trackReceiptDownload } from '../../utils/getting-started';
 import { UploadComponent } from '../../components/upload/upload.component';
-import { Receipt, ReceiptStatus } from '../../models/receipt.model';
+import { Receipt, ReceiptStatus, receiptPreviewPath } from '../../models/receipt.model';
 import { DEFAULT_CATEGORIES, getCategoryById, Category } from '../../models/category.model';
 import { app } from '../../../../environments/environments';
 import { getEffectiveSubscriptionPlan } from '../../utils/subscription.utils';
@@ -1102,7 +1102,7 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
   async loadVisibleImageUrls(): Promise<void> {
     const visibleReceipts = this.visibleMonthGroups().flatMap(g => g.receipts);
     for (const receipt of visibleReceipts) {
-      if (receipt.file?.storagePath && !this.imageUrls()[receipt.id]) {
+      if (receipt.file?.storagePath && !this.imageUrls()[receiptPreviewPath(receipt)]) {
         this.loadImageUrl(receipt);
       }
     }
@@ -1110,25 +1110,24 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
 
   // Load a single image URL (handles both images and PDFs)
   async loadImageUrl(receipt: Receipt): Promise<void> {
-    const receiptId = receipt.id;
-    const storagePath = receipt.file?.storagePath;
+    const storagePath = receiptPreviewPath(receipt);
 
     if (!storagePath) return;
 
     // Skip if already loaded or loading
-    if (this.imageUrls()[receiptId] || this.loadingImages().has(receiptId)) {
+    if (this.imageUrls()[storagePath] || this.loadingImages().has(storagePath)) {
       return;
     }
 
     // Mark as loading
     this.loadingImages.update(set => {
       const newSet = new Set(set);
-      newSet.add(receiptId);
+      newSet.add(storagePath);
       return newSet;
     });
 
     try {
-      const url = await this.receiptService.getReceiptFileUrl(storagePath);
+      const url = await this.receiptService.getReceiptPreviewUrl(receipt);
 
       // Check if it's a PDF - if so, generate a thumbnail
       if (this.isPdf(receipt)) {
@@ -1136,21 +1135,21 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
           const thumbnailUrl = await this.pdfThumbnailService.generateThumbnail(url, 0.8);
           this.imageUrls.update(urls => ({
             ...urls,
-            [receiptId]: thumbnailUrl
+            [storagePath]: thumbnailUrl
           }));
         } catch (pdfError) {
           console.error('Failed to generate PDF thumbnail:', pdfError);
           // Store the original URL as fallback (will show PDF icon)
           this.imageUrls.update(urls => ({
             ...urls,
-            [receiptId]: url
+            [storagePath]: url
           }));
         }
       } else {
         // Regular image - just store the URL
         this.imageUrls.update(urls => ({
           ...urls,
-          [receiptId]: url
+          [storagePath]: url
         }));
       }
     } catch (error) {
@@ -1158,7 +1157,7 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
     } finally {
       this.loadingImages.update(set => {
         const newSet = new Set(set);
-        newSet.delete(receiptId);
+        newSet.delete(storagePath);
         return newSet;
       });
     }
@@ -1201,12 +1200,12 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
 
   // Get image URL for a receipt
   getImageUrl(receipt: Receipt): string | null {
-    return this.imageUrls()[receipt.id] || null;
+    return this.imageUrls()[receiptPreviewPath(receipt)] || null;
   }
 
   // Check if image is loading
-  isImageLoading(receiptId: string): boolean {
-    return this.loadingImages().has(receiptId);
+  isImageLoading(receipt: Receipt): boolean {
+    return this.loadingImages().has(receiptPreviewPath(receipt));
   }
 
   // Check if file is a PDF

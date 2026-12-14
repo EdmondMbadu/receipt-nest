@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { Folder, FolderMergeEntry } from '../../models/folder.model';
-import { Receipt } from '../../models/receipt.model';
+import { Receipt, receiptPreviewPath } from '../../models/receipt.model';
 import { FolderService } from '../../services/folder.service';
 import { PdfThumbnailService } from '../../services/pdf-thumbnail.service';
 import { ReceiptService } from '../../services/receipt.service';
@@ -337,11 +337,11 @@ export class FolderDetailComponent implements OnInit, OnDestroy {
   }
 
   getImageUrl(receipt: Receipt): string | null {
-    return this.imageUrls()[receipt.id] ?? null;
+    return this.imageUrls()[receiptPreviewPath(receipt)] ?? null;
   }
 
-  isImageLoading(receiptId: string): boolean {
-    return this.loadingImages().has(receiptId);
+  isImageLoading(receipt: Receipt): boolean {
+    return this.loadingImages().has(receiptPreviewPath(receipt));
   }
 
   isPdf(receipt: Receipt): boolean {
@@ -431,41 +431,41 @@ export class FolderDetailComponent implements OnInit, OnDestroy {
   }
 
   private async loadImageUrl(receipt: Receipt): Promise<void> {
-    const storagePath = receipt.file?.storagePath;
+    const storagePath = receiptPreviewPath(receipt);
     if (!storagePath) {
       return;
     }
 
-    if (this.imageUrls()[receipt.id] || this.loadingImages().has(receipt.id)) {
+    if (this.imageUrls()[storagePath] || this.loadingImages().has(storagePath)) {
       return;
     }
 
     this.loadingImages.update((current) => {
       const next = new Set(current);
-      next.add(receipt.id);
+      next.add(storagePath);
       return next;
     });
 
     try {
-      const url = await this.receiptService.getReceiptFileUrl(storagePath);
+      const url = await this.receiptService.getReceiptPreviewUrl(receipt);
 
       if (this.isPdf(receipt)) {
         try {
           const thumbnail = await this.pdfThumbnailService.generateThumbnail(url, 0.7);
           this.imageUrls.update((current) => ({
             ...current,
-            [receipt.id]: thumbnail
+            [storagePath]: thumbnail
           }));
         } catch {
           this.imageUrls.update((current) => ({
             ...current,
-            [receipt.id]: url
+            [storagePath]: url
           }));
         }
       } else {
         this.imageUrls.update((current) => ({
           ...current,
-          [receipt.id]: url
+          [storagePath]: url
         }));
       }
     } catch (error) {
@@ -473,7 +473,7 @@ export class FolderDetailComponent implements OnInit, OnDestroy {
     } finally {
       this.loadingImages.update((current) => {
         const next = new Set(current);
-        next.delete(receipt.id);
+        next.delete(storagePath);
         return next;
       });
     }

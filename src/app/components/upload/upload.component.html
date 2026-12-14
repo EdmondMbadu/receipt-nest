@@ -1,17 +1,22 @@
+<button type="button" *ngIf="minimized()" (click)="minimized.set(false)"
+  class="fixed bottom-24 right-4 z-50 rounded-xl border border-slate-200 bg-white p-4 text-sm font-medium shadow-lg dark:bg-slate-900 dark:text-white">
+  {{ progressPercent() >= 100 ? 'Saving receipt…' : 'Uploading receipt · ' + progressPercent() + '%' }}
+  <span class="ml-3 text-emerald-700 dark:text-emerald-400">Show</span>
+</button>
 <!-- Upload Modal Backdrop -->
-<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 cursor-pointer"
+<div *ngIf="!minimized()" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 cursor-pointer"
   (click)="onClose()" [class.guided-upload]="guiding">
 
   <!-- Modal Content -->
   <div
-    class="relative w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-800"
+    class="relative max-h-[94dvh] overflow-y-auto w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-800"
     (click)="$event.stopPropagation()">
 
     <!-- Close Button -->
-    <button data-onboarding="upload-close" aria-label="Close upload" type="button" (click)="onClose()"
+    <button data-onboarding="upload-close" [attr.aria-label]="isUploading() ? 'Minimize upload' : 'Close upload'" [disabled]="guiding && isUploading()" type="button" (click)="onClose()"
       class="absolute right-4 top-4 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors">
       <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" [attr.d]="isUploading() ? 'M5 12h14' : 'M6 18L18 6M6 6l12 12'" />
       </svg>
     </button>
 
@@ -35,7 +40,7 @@
         (change)="onFileSelect($event)" />
 
       <!-- Scanner Button -->
-      <button type="button" (click)="openScanner()"
+      <button type="button" (click)="openScanner()" [disabled]="isProcessingScan()"
         class="w-full flex items-center justify-center gap-3 h-14 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all duration-200">
         <div class="rounded-full bg-blue-100 dark:bg-blue-900/30 p-2">
           <svg class="h-6 w-6 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -50,8 +55,9 @@
 
       <label
         class="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-4 py-2.5">
-        <span class="text-sm text-slate-700 dark:text-slate-200">Full scan for camera photos only</span>
-        <button type="button" (click)="scanMode.set(!scanMode())"
+        <span class="text-sm text-slate-700 dark:text-slate-200">Automatically scan receipt photos</span>
+        <button type="button" role="switch" aria-label="Automatically scan receipt photos"
+          [attr.aria-checked]="scanMode()" [disabled]="isProcessingScan()" (click)="scanMode.set(!scanMode())"
           class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors"
           [class.bg-emerald-500]="scanMode()" [class.bg-slate-300]="!scanMode()">
           <span class="inline-block h-5 w-5 transform rounded-full bg-white transition-transform"
@@ -59,11 +65,7 @@
         </button>
       </label>
 
-      <div *ngIf="isProcessingScan()"
-        class="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/20 px-3 py-2.5">
-        <p class="text-sm text-emerald-700 dark:text-emerald-400">Scanning receipt (detecting edges, straightening)...</p>
-      </div>
-      <button data-onboarding="upload-file" type="button" (click)="openFilePicker()"
+      <button data-onboarding="upload-file" type="button" (click)="openFilePicker()" [disabled]="isProcessingScan()"
         class="w-full flex items-center justify-center gap-3 h-12 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-200">
         <svg class="h-5 w-5 text-slate-500 dark:text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -133,14 +135,19 @@
 
     <!-- Preview Area (when file selected) -->
     <div *ngIf="selectedFile() && !showCamera()" class="space-y-4">
-      <div *ngIf="isScannedFile()"
-        class="inline-flex items-center gap-2 rounded-full border border-emerald-200 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/20 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-        <span>Scanned</span>
+      <div *ngIf="previewUrl() || isProcessingScan()"
+        class="flex min-h-8 flex-wrap items-center gap-x-4 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+        <span role="status" class="mr-auto">{{ isProcessingScan() ? 'Preparing scan…' : isScannedFile() && !showOriginal() ? 'Scan preview' : 'Original photo' }}</span>
+        <button *ngIf="isScannedFile()" type="button" class="py-1 underline-offset-4 hover:underline"
+          (click)="showOriginal.set(!showOriginal())">{{ showOriginal() ? 'Show scan' : 'Original' }}</button>
+        <button *ngIf="isScannedFile() && !showOriginal()" type="button" class="py-1 underline-offset-4 hover:underline"
+          (click)="fitPage.set(!fitPage())">{{ fitPage() ? 'Fit to width' : 'Full page' }}</button>
       </div>
 
       <!-- Image Preview -->
-      <div *ngIf="previewUrl()" class="relative rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800">
-        <img [src]="previewUrl()" alt="Receipt preview" class="w-full max-h-64 object-contain" />
+      <div *ngIf="previewUrl()" class="relative h-64 overflow-auto rounded-xl bg-slate-100 dark:bg-slate-800" tabindex="0" aria-label="Receipt preview">
+        <img [src]="previewUrl()" [alt]="isScannedFile() && !showOriginal() ? 'Receipt scan' : 'Original photo'"
+          class="w-full object-contain" [class.h-64]="!isScannedFile() || showOriginal() || fitPage()" />
       </div>
 
       <div *ngIf="!previewUrl()"
@@ -186,7 +193,7 @@
       <!-- Upload Progress -->
       <div data-onboarding="upload-progress" *ngIf="isUploading()" class="space-y-2">
         <div class="flex items-center justify-between text-sm">
-          <span class="text-slate-600 dark:text-slate-300">Uploading...</span>
+          <span class="text-slate-600 dark:text-slate-300">{{ progressPercent() >= 100 ? 'Saving receipt…' : 'Uploading…' }}</span>
           <span class="font-medium text-emerald-600 dark:text-emerald-400">{{ progressPercent() }}%</span>
         </div>
         <div class="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
@@ -198,13 +205,13 @@
 
       <!-- Action Buttons -->
       <div class="flex gap-3 pt-2">
-        <button type="button" (click)="removeFile()" [disabled]="isUploading()"
+        <button type="button" (click)="isUploading() ? onClose() : removeFile()" [disabled]="guiding && isUploading()"
           class="flex-1 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-          Cancel
+          {{ isUploading() ? 'Continue browsing' : 'Cancel' }}
         </button>
         <button data-onboarding="process" type="button" (click)="upload()" [disabled]="isUploading()"
           class="flex-1 rounded-full bg-emerald-500 px-4 py-2.5 text-sm font-medium text-white dark:text-slate-950 shadow-lg shadow-emerald-500/30 hover:bg-emerald-600 dark:hover:bg-emerald-400 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
-          {{ isUploading() ? 'Uploading...' : 'Process Receipt' }}
+          {{ isUploading() ? (progressPercent() >= 100 ? 'Saving…' : 'Uploading…') : 'Upload receipt' }}
         </button>
       </div>
     </div>

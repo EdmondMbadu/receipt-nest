@@ -38,6 +38,7 @@ import {
   Receipt,
   ReceiptStatus,
   ReceiptFile,
+  receiptScanPath,
   createReceiptDocument
 } from '../models/receipt.model';
 import { trackFirstReceiptProcessed } from '../utils/receipt-activation-analytics';
@@ -146,7 +147,8 @@ export class ReceiptService {
    */
   async uploadReceipt(
     file: File,
-    onProgress?: (progress: UploadProgress) => void
+    onProgress?: (progress: UploadProgress) => void,
+    scanEnabled = true
   ): Promise<Receipt> {
     const userId = this.auth.user()?.id;
     if (!userId) throw new Error('User not authenticated');
@@ -166,6 +168,7 @@ export class ReceiptService {
       throw new Error(validation.error);
     }
 
+    if (this.auth.user()?.id !== userId) throw new Error('Account changed');
     // Create storage reference
     const storagePath = this.getStoragePath(file.name);
     const storageRef = ref(this.storage, storagePath);
@@ -202,10 +205,12 @@ export class ReceiptService {
               originalName: file.name,
               mimeType: file.type,
               sizeBytes: file.size,
+              ...(!scanEnabled && file.type.startsWith('image/') ? { scanEnabled: false } : {}),
               uploadedAt: serverTimestamp()
             };
 
             // Create receipt document
+            if (this.auth.user()?.id !== userId) throw new Error('Account changed');
             const receiptsRef = collection(this.db, this.getReceiptsPath());
             const docRef = await addDoc(receiptsRef, {
               userId,
@@ -215,9 +220,7 @@ export class ReceiptService {
               updatedAt: serverTimestamp()
             });
 
-            // Update with document ID
-            await updateDoc(docRef, { id: docRef.id });
-
+            // Readers use the snapshot ID, just like native uploads. Avoid a second write.
             const receipt = createReceiptDocument(userId, docRef.id, receiptFile);
 
             onProgress?.({
@@ -378,6 +381,18 @@ export class ReceiptService {
   async getReceiptFileUrl(storagePath: string): Promise<string> {
     const storageRef = ref(this.storage, storagePath);
     return getDownloadURL(storageRef);
+  }
+
+  async getReceiptPreviewUrl(receipt: Receipt): Promise<string> {
+    const scan = receiptScanPath(receipt);
+    if (scan) {
+      try {
+        return await this.getReceiptFileUrl(scan);
+      } catch {
+        // The original remains available if the optional scan cannot be read.
+      }
+    }
+    return this.getReceiptFileUrl(receipt.file.storagePath);
   }
 
   /**

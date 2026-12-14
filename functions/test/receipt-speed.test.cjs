@@ -38,6 +38,14 @@ test('worker retains extraction and validation contracts for originals, failures
       claimReceiptAttempt:async()=>current.claim===false?null:current.input,
       finishReceiptAttempt:async(ref,id,input,retry,proposed,failure)=>{current.result={proposed,failure};},
     };
+    if(request==='./receipt-scan-storage'&&parent?.filename.endsWith('receipt-processor.js'))return{
+      ...require('../lib/receipt-scan-storage'),
+      saveReceiptScan:async(ref,bucket,id,path,bytes)=>{
+        current.scan={id,path,bytes};
+        if(current.holdScan)await current.holdScan;
+        if(current.scanError)throw new Error('Scan storage failed');
+      },
+    };
     return originalLoad.apply(this,arguments);
   };
   const worker=require('../lib/receipt-processor');
@@ -60,6 +68,8 @@ test('worker retains extraction and validation contracts for originals, failures
       const before=legacy?await run(legacy,{input}):null;
       const after=await run(worker,{input});
       assert.equal(after.downloads,1);assert.equal(after.requests.length,1);
+      if(mime==='application/pdf')assert.equal(after.scan,undefined);
+      else assert.deepEqual(after.scan,{id:'attempt',path:input.file.storagePath,bytes:after.bytes});
       const request=after.requests[0];
       assert.deepEqual(request.config,{model:'gemini-2.5-flash',generationConfig:{temperature:.1,maxOutputTokens:1024,responseMimeType:'application/json'}});
       assert.deepEqual(request.request.contents[0].parts[0],{inlineData:{mimeType:mime,data:after.bytes.toString('base64')}});
@@ -69,6 +79,53 @@ test('worker retains extraction and validation contracts for originals, failures
       if(before){assert.deepEqual(after.result,before.result);assert.equal(request.request.contents[0].parts[1].text,before.requests[0].request.contents[0].parts[1].text);}
     });
   }
+  await t.test('commits validated fields before a slow scan and keeps the worker alive until it finishes', async()=>{
+    const {promise,resolve}=Promise.withResolvers();
+    let finished=false;
+    const work=run(worker,{holdScan:promise}).then(()=>{finished=true;});
+    try {
+      await new Promise(done=>setImmediate(done));
+      assert.ok(current.scan);
+      assert.equal(current.result?.proposed.totalAmount,12.5);
+      assert.equal(finished,false);
+    } finally {
+      resolve();
+      await work;
+    }
+    assert.ok(logs.some(([label,fields])=>label==='Receipt processing timing'&&fields.resultMs>=0&&fields.resultMs<=fields.workerMs));
+  });
+  await t.test('optional scan failures do not block original extraction and opt-outs skip scans', async()=>{
+    const after=await run(worker,{scanError:true});
+    assert.ok(after.scan);
+    assert.equal(after.result.failure,undefined);
+    assert.equal(after.result.proposed.totalAmount,12.5);
+    for(const change of [
+      {file:{...after.input.file,scanEnabled:false}},
+      {email:{ingestMode:'attachment'}},
+      {scan:{storagePath:'users/u/receipts/existing.jpg'}},
+      {sourceBundle:{page:1}},
+    ]){
+      const value=await run(worker,{input:{...after.input,...change}});
+      assert.equal(value.scan,undefined);
+      assert.equal(value.requests.length,1);
+    }
+  });
+  await t.test('receipt deletion removes only its own generated scan', async()=>{
+    const {createHash,randomUUID}=require('node:crypto');
+    const key=createHash('sha256').update('r1').digest('hex');
+    const path=`users/u/receipts/scan_${key}_${randomUUID()}.jpg`;
+    const deleted=[];
+    const previous=storage.bucket;
+    storage.bucket=()=>({file:name=>({delete:async options=>deleted.push({name,options})})});
+    try {
+      for(const candidate of [undefined,'users/u/receipts/photo.jpg',path.replace('users/u/','users/other/'),path]){
+        await worker.cleanupReceiptScan.run({params:{userId:'u',receiptId:'r1'},data:{get:()=>candidate}});
+      }
+      assert.deepEqual(deleted,[{name:path,options:{ignoreNotFound:true}}]);
+    } finally {
+      storage.bucket=previous;
+    }
+  });
   await t.test('paid invoices retain the completed payment and date instead of the zero balance or issue date', async () => {
     const after = await run(worker, {
       input: {userId:'u', source:'email', email:{ingestMode:'attachment'}, file:{storagePath:'users/u/receipts/invoice.pdf',mimeType:'application/pdf'}},

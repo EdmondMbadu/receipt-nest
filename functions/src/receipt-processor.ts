@@ -13,6 +13,7 @@ import { VertexAI } from "@google-cloud/vertexai";
 import { performance } from "node:perf_hooks";
 import { assertAdmin } from "./authz";
 import { claimReceiptAttempt, finishReceiptAttempt } from "./receipt-processing-state";
+import { isReceiptScanPath, saveReceiptScan } from "./receipt-scan-storage";
 import { emailRetrySource, processingFailure, RECEIPT_MODEL_ID } from "./receipt-issue-policy";
 
 // Types
@@ -125,6 +126,15 @@ export const onReceiptCreatedUpdateUserCount = onDocumentCreated(
     } catch (error) {
       logger.error("Failed to increment user receipt count", { userId, receiptId, error });
     }
+  }
+);
+
+export const cleanupReceiptScan = onDocumentDeleted(
+  { document: "users/{userId}/receipts/{receiptId}", region: "us-central1", retry: true },
+  async event => {
+    const path = event.data?.get("scan.storagePath");
+    if (!isReceiptScanPath(event.params.userId, event.params.receiptId, path)) return;
+    await admin.storage().bucket().file(path).delete({ ignoreNotFound: true });
   }
 );
 
@@ -396,6 +406,7 @@ export const processReceipt = onDocumentCreated(
     document: "users/{userId}/receipts/{receiptId}",
     region: "us-central1",
     memory: "1GiB",
+    concurrency: 2, // Bound simultaneous image decodes and perspective transforms.
     minInstances: 0,
     timeoutSeconds: 300,
   },
@@ -412,7 +423,7 @@ export const processReceipt = onDocumentCreated(
 );
 
 export const processAdminReceiptRetry = onDocumentCreated(
-  { document: "receiptProcessingJobs/{jobId}", region: "us-central1", memory: "1GiB", timeoutSeconds: 300 },
+  { document: "receiptProcessingJobs/{jobId}", region: "us-central1", memory: "1GiB", concurrency: 2, timeoutSeconds: 300 },
   async event => {
     const job = event.data?.data();
     if (!job) return;
@@ -435,6 +446,7 @@ async function runReceiptProcessing(userId: string, receiptId: string, attemptId
     if (!receiptData) return;
     let stage = "file";
     let extractedForHistory: ExtractionResult | undefined;
+    let scanning: Promise<void> | undefined;
     try {
       const emailSource = emailRetrySource(receiptData, userId);
       if (emailSource) {
@@ -489,6 +501,7 @@ async function runReceiptProcessing(userId: string, receiptId: string, attemptId
             let converted = false;
             try {
               const jpegBuffer = await sharp(fileBuffer)
+                .rotate()
                 .jpeg({ quality: 90 })
                 .toBuffer();
               processBuffer = jpegBuffer;
@@ -541,6 +554,22 @@ async function runReceiptProcessing(userId: string, receiptId: string, attemptId
         }
       };
       const prepared = await prepareOriginal();
+      // Keep extraction on the original. A failed or uncertain crop must never
+      // prevent a receipt being processed or alter its financial information.
+      const scanPhoto = async () => {
+        if (receiptData.file?.scanEnabled === false || receiptData.scan?.storagePath ||
+            receiptData.email || receiptData.source === "email" ||
+            receiptData.sourceBundle || !/^image\/(jpeg|jpg|png|webp)$/i.test(prepared.processMimeType)) return;
+        const started = performance.now();
+        try {
+          await saveReceiptScan(receiptRef, bucket, attemptId, storagePath, prepared.processBuffer);
+        } catch {
+          logger.warn("Receipt scan unavailable, keeping original", { attemptId });
+        } finally {
+          timings.scanMs = Math.round(performance.now() - started);
+        }
+      };
+      scanning = scanPhoto();
       stage = "extraction";
       const modelStarted = performance.now();
       let extraction: ExtractionResult;
@@ -582,6 +611,11 @@ async function runReceiptProcessing(userId: string, receiptId: string, attemptId
       logger.error("Error processing receipt", { userId, receiptId, attemptId, stage, error });
       await finishReceiptAttempt(receiptRef, attemptId, receiptData, retry, { extraction: extractedForHistory }, { ...processingFailure(error, stage), stage });
     } finally {
+      // Publish validated fields as soon as they're ready. The scan transaction
+      // checks the source and attempt independently, even after completion.
+      // Keep the function alive until any outstanding storage work is done.
+      timings.resultMs = Math.round(performance.now() - workerStart);
+      if (scanning) await scanning;
       logger.info("Receipt processing timing", {
         attemptId, retry, outcome, inputMode,
         ...timings, workerMs: Math.round(performance.now() - workerStart),

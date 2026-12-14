@@ -1050,14 +1050,14 @@
             (click)="navigateToReceipt(receipt.id, $event)">
 
             <!-- Loading Placeholder -->
-            <div *ngIf="isImageLoading(receipt.id) || !getImageUrl(receipt)"
+            <div *ngIf="isImageLoading(receipt) || !getImageUrl(receipt)"
               class="absolute inset-0 flex items-center justify-center bg-slate-100 dark:bg-slate-800">
-              <div *ngIf="isImageLoading(receipt.id)" class="text-center">
+              <div *ngIf="isImageLoading(receipt)" class="text-center">
                 <div class="h-6 w-6 mx-auto animate-spin rounded-full border-2 border-emerald-500 border-t-transparent">
                 </div>
                 <p *ngIf="isPdf(receipt)" class="text-[8px] text-slate-400 mt-2">Loading PDF...</p>
               </div>
-              <div *ngIf="!isImageLoading(receipt.id) && !getImageUrl(receipt)" class="text-center p-2">
+              <div *ngIf="!isImageLoading(receipt) && !getImageUrl(receipt)" class="text-center p-2">
                 <span class="text-2xl">{{ isPdf(receipt) ? '📄' : '🧾' }}</span>
                 <p class="text-[8px] sm:text-[10px] text-slate-500 dark:text-slate-400 mt-1 truncate">{{
                   receipt.file.originalName }}</p>
@@ -1065,7 +1065,7 @@
             </div>
 
             <!-- Receipt Image -->
-            <img *ngIf="getImageUrl(receipt)" [src]="getImageUrl(receipt)"
+            <img *ngIf="getImageUrl(receipt)" [src]="getImageUrl(receipt)" [class.object-top]="!!receipt.scan"
               [alt]="receipt.merchant?.canonicalName || receipt.file.originalName || 'Receipt'"
               class="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
               loading="lazy" />

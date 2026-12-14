@@ -211,12 +211,12 @@
                 type="button"
                 (click)="openReceiptDetail(receipt.id)"
                 class="group relative aspect-square w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 text-left transition hover:shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-500/40 dark:border-slate-700 dark:bg-slate-800">
-                @if (isImageLoading(receipt.id)) {
+                @if (isImageLoading(receipt)) {
                   <div class="absolute inset-0 flex items-center justify-center">
                     <div class="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent"></div>
                   </div>
                 } @else if (getImageUrl(receipt)) {
-                  <img [src]="getImageUrl(receipt)" [alt]="receipt.file.originalName" class="h-full w-full object-cover transition duration-300 group-hover:scale-105" loading="lazy" />
+                  <img [src]="getImageUrl(receipt)" [class.object-top]="!!receipt.scan" [alt]="receipt.file.originalName" class="h-full w-full object-cover transition duration-300 group-hover:scale-105" loading="lazy" />
                 } @else {
                   <div class="absolute inset-0 flex items-center justify-center text-lg">🧾</div>
                 }
@@ -273,7 +273,7 @@
                       [class.picker-tile--disabled]="isReceiptInFolder(receipt.id)">
                       <div class="relative h-full w-full overflow-hidden rounded-[0.8rem]">
                         @if (getImageUrl(receipt)) {
-                          <img [src]="getImageUrl(receipt)" [alt]="receipt.file.originalName" class="h-full w-full object-cover" loading="lazy" />
+                          <img [src]="getImageUrl(receipt)" [class.object-top]="!!receipt.scan" [alt]="receipt.file.originalName" class="h-full w-full object-cover" loading="lazy" />
                         } @else {
                           <div class="flex h-full w-full items-center justify-center bg-slate-100 text-lg dark:bg-slate-800">🧾</div>
                         }
@@ -348,7 +348,7 @@
                         [class.picker-tile--selected]="isReceiptSelected(receipt.id)">
                         <div class="relative h-full w-full overflow-hidden rounded-[0.8rem]">
                           @if (getImageUrl(receipt)) {
-                            <img [src]="getImageUrl(receipt)" [alt]="receipt.file.originalName" class="h-full w-full object-cover" loading="lazy" />
+                            <img [src]="getImageUrl(receipt)" [class.object-top]="!!receipt.scan" [alt]="receipt.file.originalName" class="h-full w-full object-cover" loading="lazy" />
                           } @else {
                             <div class="flex h-full w-full items-center justify-center bg-slate-100 text-lg dark:bg-slate-800">🧾</div>
                           }

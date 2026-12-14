@@ -12,7 +12,10 @@ import { ThemeService } from '../../services/theme.service';
 import { PdfThumbnailService } from '../../services/pdf-thumbnail.service';
 
 describe('Recovered receipt details', () => {
-  async function setup(failSource = false, forwardedEmail = false) {
+  const scan = { storagePath: 'users/owner/receipts/scan_abcd.jpg', width: 500, height: 1000, version: 1, sizeBytes: 100 };
+  const scanUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+
+  async function setup(failSource = false, forwardedEmail = false, photo?: 'pending' | 'scanned' | 'missing') {
     const at = Timestamp.fromMillis(1000);
     const receipt: Receipt = { id:'page-03', userId:'owner', status:'final', totalAmount:46.91, currency:'AUD', date:'2026-06-29', createdAt:at, updatedAt:at,
       file:{ storagePath:'users/owner/receipts/page-03.pdf', originalName:'Woolworths.pdf', mimeType:'application/pdf', sizeBytes:5000, uploadedAt:at },
@@ -25,11 +28,21 @@ describe('Recovered receipt details', () => {
       receipt.file = { ...receipt.file, storagePath: 'users/owner/receipts/preview.png', mimeType: 'image/png' };
       receipt.email = { pipelineVersion: 2, ingestMode: 'text_fallback', renderStatus: 'queued', htmlStoragePath: 'users/owner/receipts/email.html', sourceStoragePath: 'users/owner/receipts/source.json' };
     }
+    if (photo) {
+      receipt.sourceBundle = undefined;
+      receipt.file = { ...receipt.file, mimeType: 'image/jpeg', originalName: 'photo.jpg', storagePath: 'users/owner/receipts/photo.jpg' };
+      if (photo === 'pending') receipt.status = 'processing';
+      else receipt.scan = scan;
+    }
     let listener: ((receipt: Receipt | null) => void) | undefined;
     const unsubscribe = jasmine.createSpy('unsubscribe');
     const watchReceipt = jasmine.createSpy('watchReceipt').and.callFake((_id: string, next: (receipt: Receipt | null) => void) => { listener = next; return unsubscribe; });
     const retryEmailPdf = jasmine.createSpy('retryEmailPdf').and.resolveTo();
     const getReceiptFileUrl = jasmine.createSpy('getReceiptFileUrl').and.callFake(async (path: string) => {
+      if (path === scan.storagePath) {
+        if (photo === 'missing') throw new Error('Unavailable');
+        return scanUrl;
+      }
       if (path === receipt.sourceBundle?.storagePath) {
         if (failSource) throw new Error('Unavailable');
         return 'about:blank#original-bundle';
@@ -49,6 +62,40 @@ describe('Recovered receipt details', () => {
     await fixture.whenStable(); fixture.detectChanges();
     return { fixture, component:fixture.componentInstance, getReceiptFileUrl, receipt, emit: (value: Receipt) => listener?.(value), unsubscribe, retryEmailPdf };
   }
+  it('shows the scan at reading width, expands it, and keeps both downloads available', async () => {
+    const { fixture, component } = await setup(false, false, 'scanned');
+    expect(component.showScan()).toBeTrue();
+    const view = fixture.nativeElement;
+    expect(view.querySelector('img[alt="Receipt scan"]').getAttribute('src')).toBe(scanUrl);
+    expect(view.textContent).toContain('Download original');
+    expect(view.textContent).toContain('Download scan');
+    view.querySelector('button[aria-label="Enlarge receipt scan"]').click();
+    fixture.detectChanges();
+    expect(view.querySelectorAll('img[alt="Receipt scan"]').length).toBe(2);
+    component.closeImageModal();
+    view.querySelector('[aria-label="Receipt view"] button:last-child').click();
+    fixture.detectChanges();
+    expect(component.showScan()).toBeFalse();
+    expect(view.querySelector('img[alt="Receipt"]').getAttribute('src')).toBe('about:blank#single-receipt');
+    expect(view.querySelector('img[alt="Receipt scan"]')).toBeNull();
+  });
+  it('falls back to the original if the scan is unavailable', async () => {
+    const { component, fixture } = await setup(false, false, 'missing');
+    expect(component.showScan()).toBeFalse();
+    expect(component.error()).toBeNull();
+    expect(fixture.nativeElement.querySelector('img[alt="Receipt"]')).not.toBeNull();
+  });
+  it('receives a newly prepared scan without overwriting edits', async () => {
+    const { component, fixture, receipt, emit, unsubscribe } = await setup(false, false, 'pending');
+    component.editNotes.set('Keep this correction');
+    emit({ ...receipt, status: 'final', scan, totalAmount: 123 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.showScan()).toBeTrue();
+    expect(component.editNotes()).toBe('Keep this correction');
+    expect(component.editAmount()).toBe(123);
+    expect(unsubscribe).toHaveBeenCalled();
+  });
   it('opens the individual PDF by default and offers the full original as a separate link', async () => {
     const { fixture, component } = await setup();
     expect(component.imageUrl()).toBe('about:blank#single-receipt');

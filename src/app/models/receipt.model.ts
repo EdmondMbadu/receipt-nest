@@ -44,6 +44,7 @@ export interface LineItem {
  */
 export interface ReceiptFile {
   storagePath: string;
+  scanEnabled?: boolean;
   originalName: string;
   mimeType: string;
   sizeBytes: number;
@@ -145,6 +146,7 @@ export interface Receipt {
 
   // File storage
   file: ReceiptFile;
+  scan?: { storagePath: string; width: number; height: number; sizeBytes: number; version: number };
   sourceBundle?: ReceiptSourceBundle;
 
   // Extraction results (populated after processing)
@@ -170,6 +172,19 @@ export interface Receipt {
   processedAt?: Timestamp | ReturnType<typeof serverTimestamp>;
   createdAt: Timestamp | ReturnType<typeof serverTimestamp>;
   updatedAt: Timestamp | ReturnType<typeof serverTimestamp>;
+}
+
+/** The original remains the source of record. Only preview scans owned by this user. */
+export function receiptScanPath(receipt: Receipt): string | undefined {
+  const path = receipt.scan?.storagePath;
+  const prefix = `users/${receipt.userId}/receipts/scan_`;
+  if (receipt.email || receipt.sourceBundle || !receipt.file?.mimeType?.startsWith('image/')) return;
+  return typeof path === 'string' && path.startsWith(prefix) && /^[a-f0-9_-]+\.jpg$/.test(path.slice(prefix.length))
+    ? path : undefined;
+}
+
+export function receiptPreviewPath(receipt: Receipt): string {
+  return receiptScanPath(receipt) || receipt.file?.storagePath;
 }
 
 /**

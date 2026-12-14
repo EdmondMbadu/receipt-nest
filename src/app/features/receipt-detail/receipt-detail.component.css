@@ -17,3 +17,14 @@ input[type="number"] {
 .receipt-preview-scroll {
   -webkit-overflow-scrolling: touch;
 }
+
+.receipt-view {
+  padding: .4rem .8rem;
+  border-radius: .4rem;
+  color: inherit;
+}
+
+.receipt-view[aria-pressed="true"] {
+  background: #047857;
+  color: white;
+}

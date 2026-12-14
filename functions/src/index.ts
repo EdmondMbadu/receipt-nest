@@ -23,6 +23,7 @@ setGlobalOptions({ maxInstances: 10 });
 export {
   processReceipt,
   processAdminReceiptRetry,
+  cleanupReceiptScan,
   generateReceiptNote,
   backfillReceiptCategories,
   onReceiptCreatedUpdateUserCount,

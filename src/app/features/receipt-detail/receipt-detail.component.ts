@@ -10,7 +10,7 @@ import { ReceiptTourService } from '../../services/receipt-tour.service';
 import { trackReceiptDownload } from '../../utils/getting-started';
 import { ReceiptService } from '../../services/receipt.service';
 import { ThemeService } from '../../services/theme.service';
-import { Receipt, ReceiptStatus } from '../../models/receipt.model';
+import { Receipt, ReceiptStatus, receiptScanPath } from '../../models/receipt.model';
 import { DEFAULT_CATEGORIES, Category } from '../../models/category.model';
 
 @Component({
@@ -37,6 +37,8 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
   readonly isSaving = signal(false);
   readonly error = signal<string | null>(null);
   readonly imageUrl = signal<string | null>(null);
+  readonly scanUrl = signal<string | null>(null);
+  readonly showScan = signal(false);
   readonly safeImageUrl = signal<SafeResourceUrl | null>(null);
   readonly htmlPreviewUrl = signal<string | null>(null);
   readonly safeHtmlPreviewUrl = signal<SafeResourceUrl | null>(null);
@@ -75,7 +77,9 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
   readonly emailPdfPreparing = computed(() => ['queued', 'rendering'].includes(this.receipt()?.email?.renderStatus || ''));
 
   private receiptId: string = '';
+  private loadVersion = 0;
   private stopWatchingEmail: (() => void) | null = null;
+  private stopWatchingPhoto: (() => void) | null = null;
 
   ngOnInit(): void {
     this.route.params.subscribe(params => {
@@ -85,17 +89,25 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.loadVersion++;
     this.stopWatchingEmail?.();
+    this.stopWatchingPhoto?.();
   }
 
   async loadReceipt(): Promise<void> {
+    const version = ++this.loadVersion;
     this.stopWatchingEmail?.();
     this.stopWatchingEmail = null;
+    this.stopWatchingPhoto?.();
+    this.stopWatchingPhoto = null;
+    this.scanUrl.set(null);
+    this.showScan.set(false);
     this.isLoading.set(true);
     this.error.set(null);
 
     try {
       const receipt = await this.receiptService.getReceipt(this.receiptId);
+      if (version !== this.loadVersion) return;
       if (!receipt) {
         this.error.set('Receipt not found');
         return;
@@ -112,17 +124,20 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
       this.htmlPreviewUrl.set(null);
       this.safeHtmlPreviewUrl.set(null);
       this.heicPreviewUrl.set(null);
+      await this.loadScan(receipt);
+      if (version !== this.loadVersion) return;
 
       // Load image URL
       if (receipt.file?.storagePath) {
         try {
           const url = await this.receiptService.getReceiptFileUrl(receipt.file.storagePath);
+          if (version !== this.loadVersion) return;
           this.imageUrl.set(url);
           // Create sanitized URL for iframe (PDF viewing)
           this.safeImageUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
 
           // If it's a HEIC file, convert it for preview
-          if (this.isHeic()) {
+          if (this.isHeic() && !this.showScan()) {
             await this.convertHeicForPreview(url);
           }
         } catch (e) {
@@ -130,23 +145,61 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
         }
       }
 
+      if (version !== this.loadVersion) return;
       if (receipt.email?.htmlStoragePath && !(receipt.email.pipelineVersion === 2 && receipt.email.ingestMode === 'attachment')) {
         try {
           const htmlUrl = await this.receiptService.getReceiptFileUrl(receipt.email.htmlStoragePath);
+          if (version !== this.loadVersion) return;
           this.htmlPreviewUrl.set(htmlUrl);
           this.safeHtmlPreviewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(htmlUrl));
         } catch (e) {
           console.warn('Could not load HTML receipt preview:', e);
         }
       }
+      if (version !== this.loadVersion) return;
       if (['queued', 'rendering'].includes(receipt.email?.renderStatus || '')) {
         this.watchEmailPdf(receipt.id);
+      } else if (!receipt.email && receipt.file?.mimeType?.startsWith('image/') &&
+                 ['uploaded', 'processing'].includes(receipt.status)) {
+        this.watchPhoto(receipt);
       }
     } catch (e: any) {
-      this.error.set(e.message || 'Failed to load receipt');
+      if (version === this.loadVersion) this.error.set(e.message || 'Failed to load receipt');
     } finally {
-      this.isLoading.set(false);
+      if (version === this.loadVersion) this.isLoading.set(false);
     }
+  }
+
+  private async loadScan(receipt: Receipt): Promise<void> {
+    const version = this.loadVersion;
+    const path = receiptScanPath(receipt);
+    if (!path) return;
+    try {
+      const url = await this.receiptService.getReceiptFileUrl(path);
+      if (version !== this.loadVersion || this.receipt()?.scan?.storagePath !== path) return;
+      this.scanUrl.set(url);
+      this.showScan.set(true);
+    } catch {
+      // The scan is optional, including when a previous scan has been deleted.
+    }
+  }
+
+  private watchPhoto(receipt: Receipt): void {
+    this.stopWatchingPhoto = this.receiptService.watchReceipt(receipt.id, updated => {
+      const current = this.receipt();
+      if (!updated || current?.id !== updated.id || this.receiptId !== updated.id) return;
+      this.receipt.set(updated);
+      this.initEditForm(updated, current);
+      if (receiptScanPath(updated) !== receiptScanPath(current)) void this.loadScan(updated);
+      if (!['uploaded', 'processing'].includes(updated.status)) this.stopWatchingPhoto?.();
+    });
+  }
+
+  viewOriginal(scanFailed = false): void {
+    if (scanFailed) this.scanUrl.set(null);
+    this.showScan.set(false);
+    const url = this.imageUrl();
+    if (url && this.isHeic() && !this.heicPreviewUrl()) void this.convertHeicForPreview(url);
   }
 
   private watchEmailPdf(receiptId: string): void {
@@ -208,12 +261,16 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
     }
   }
 
-  private initEditForm(receipt: Receipt): void {
-    this.editMerchant.set(receipt.merchant?.canonicalName || receipt.extraction?.supplierName?.value || '');
-    this.editAmount.set(receipt.totalAmount ?? receipt.extraction?.totalAmount?.value ?? null);
-    this.editDate.set(receipt.date || receipt.extraction?.date?.value || '');
-    this.editCategory.set(receipt.category?.id || 'other');
-    this.editNotes.set(receipt.notes || '');
+  private initEditForm(receipt: Receipt, previous?: Receipt): void {
+    // A user can start typing notes while the first extraction is still running.
+    const merchant = (r: Receipt) => r.merchant?.canonicalName || r.extraction?.supplierName?.value || '';
+    const amount = (r: Receipt) => r.totalAmount ?? r.extraction?.totalAmount?.value ?? null;
+    const date = (r: Receipt) => r.date || r.extraction?.date?.value || '';
+    if (!previous || this.editMerchant() === merchant(previous)) this.editMerchant.set(merchant(receipt));
+    if (!previous || this.editAmount() === amount(previous)) this.editAmount.set(amount(receipt));
+    if (!previous || this.editDate() === date(previous)) this.editDate.set(date(receipt));
+    if (!previous || this.editCategory() === (previous.category?.id || 'other')) this.editCategory.set(receipt.category?.id || 'other');
+    if (!previous || this.editNotes() === (previous.notes || '')) this.editNotes.set(receipt.notes || '');
   }
 
   async saveChanges(): Promise<void> {
@@ -282,7 +339,7 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
   }
 
   openImageModal(): void {
-    if (this.imageUrl() || this.htmlPreviewUrl()) {
+    if (this.showScan() || this.imageUrl() || this.htmlPreviewUrl()) {
       this.showImageModal.set(true);
     }
   }
@@ -294,29 +351,18 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
   /**
    * Download the receipt image/file
    */
-  async downloadReceipt(): Promise<void> {
+  async downloadReceipt(scan = false): Promise<void> {
     const receipt = this.receipt();
-    const url = this.imageUrl();
+    const url = scan ? this.scanUrl() : this.imageUrl();
 
     if (!receipt || !url) return;
 
     try {
-      // For HEIC files that have been converted, use the converted preview
-      const downloadUrl = this.isHeic() && this.heicPreviewUrl()
-        ? this.heicPreviewUrl()!
-        : url;
-
-      // Fetch the file
-      const response = await fetch(downloadUrl);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Download unavailable');
       const blob = await response.blob();
-
-      // Determine file extension
-      let fileName = receipt.file?.originalName || 'receipt';
-
-      // If HEIC was converted, change extension to jpg
-      if (this.isHeic() && this.heicPreviewUrl()) {
-        fileName = fileName.replace(/\.(heic|heif)$/i, '.jpg');
-      }
+      const name = receipt.file?.originalName || 'receipt';
+      const fileName = scan ? name.replace(/\.[^.]+$/, '') + '-scan.jpg' : name;
 
       // Create download link
       const link = document.createElement('a');
@@ -324,8 +370,10 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
       link.download = fileName;
       document.body.appendChild(link);
       link.click();
-      trackReceiptDownload(receipt.userId, 'original');
-      this.tour.downloaded('original');
+      if (!scan) {
+        trackReceiptDownload(receipt.userId, 'original');
+        this.tour.downloaded('original');
+      }
       document.body.removeChild(link);
 
       // Cleanup
