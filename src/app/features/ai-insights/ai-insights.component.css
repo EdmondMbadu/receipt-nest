@@ -52,7 +52,6 @@
 
 .chat-bubble {
   position: relative;
-  backdrop-filter: blur(10px);
 }
 
 .chat-bubble--assistant {
@@ -119,4 +118,31 @@
 
 :host-context(.dark) ::ng-deep .overflow-y-auto::-webkit-scrollbar-thumb:hover {
   background-color: rgba(71, 85, 105, 0.6);
+}
+
+/* The conversation fills the space between the header and the tabs. */
+.chat-frame {
+  height: 100vh;
+  height: 100dvh;
+}
+
+@media (max-width: 1023.98px) {
+  .chat-frame {
+    height: calc(100dvh - var(--app-bar, 0px) - var(--tab-bar, 0px));
+  }
+
+  /* With the keyboard up, the conversation follows the part of the screen that is left. */
+  :host-context(.keyboard-open) .chat-frame {
+    position: fixed;
+    top: var(--visible-top, 0px);
+    right: 0;
+    left: 0;
+    z-index: 40;
+    height: var(--visible-height, 100dvh);
+    background: white;
+  }
+
+  :host-context(.dark) .chat-frame {
+    background: rgb(2 6 23);
+  }
 }

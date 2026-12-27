@@ -1,4 +1,4 @@
-import { Injectable, inject, signal, computed } from '@angular/core';
+import { Injectable, inject, signal, computed, effect, untracked } from '@angular/core';
 import {
   Firestore,
   collection,
@@ -43,6 +43,9 @@ import {
 } from '../models/receipt.model';
 import { trackFirstReceiptProcessed } from '../utils/receipt-activation-analytics';
 import { MonthlySummary, getMonthlySummaryId } from '../models/monthly-summary.model';
+import { FileLinks } from '../utils/file-links';
+import { packTimestamps, readLocal, unpackTimestamps, writeLocal } from '../utils/local-store';
+import { receiptMimeType } from '../utils/receipt-file-type';
 
 /**
  * Allowed file types for receipt upload
@@ -88,8 +91,26 @@ export class ReceiptService {
   readonly isLoading = signal<boolean>(false);
   readonly error = signal<string | null>(null);
 
-  // Active subscription
+  /** True once the server has answered. Cached receipts are shown before that, but never acted on. */
+  readonly isLive = signal(false);
+
+  // One subscription is shared by every page and lasts as long as the session.
   private receiptsUnsubscribe: Unsubscribe | null = null;
+  private subscribedUserId: string | null = null;
+  private ownerId: string | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly links = new FileLinks(path => getDownloadURL(ref(this.storage, path)));
+
+  private readonly accountChanged = effect(() => {
+    const userId = this.auth.user()?.id ?? null;
+    untracked(() => {
+      if (!this.ownerId || this.ownerId === userId) return;
+      this.ownerId = null;
+      this.unsubscribeFromReceipts();
+      this.receipts.set([]);
+      this.links.clear();
+    });
+  });
 
   // Computed values
   readonly receiptCount = computed(() => this.receipts().length);
@@ -155,9 +176,11 @@ export class ReceiptService {
 
     const plan = getEffectiveSubscriptionPlan(this.auth.user());
     if (plan !== 'pro') {
-      const receiptsRef = collection(this.db, this.getReceiptsPath());
-      const countSnapshot = await getCountFromServer(receiptsRef);
-      if (countSnapshot.data().count >= this.appConfig.freePlanReceiptLimit()) {
+      // The live list already holds every receipt, so it answers without a round trip.
+      const count = this.isLive() && this.subscribedUserId === userId
+        ? this.receipts().length
+        : (await getCountFromServer(collection(this.db, this.getReceiptsPath()))).data().count;
+      if (count >= this.appConfig.freePlanReceiptLimit()) {
         throw new Error('FREE_PLAN_LIMIT_REACHED');
       }
     }
@@ -172,10 +195,13 @@ export class ReceiptService {
     // Create storage reference
     const storagePath = this.getStoragePath(file.name);
     const storageRef = ref(this.storage, storagePath);
+    // Some phones report no type for HEIC and shared files. Without one, the
+    // storage and database rules refuse a perfectly good receipt.
+    const mimeType = receiptMimeType(file);
 
     // Upload file with progress tracking
     return new Promise((resolve, reject) => {
-      const uploadTask = uploadBytesResumable(storageRef, file);
+      const uploadTask = uploadBytesResumable(storageRef, file, { contentType: mimeType });
 
       uploadTask.on(
         'state_changed',
@@ -203,9 +229,9 @@ export class ReceiptService {
             const receiptFile: ReceiptFile = {
               storagePath,
               originalName: file.name,
-              mimeType: file.type,
+              mimeType,
               sizeBytes: file.size,
-              ...(!scanEnabled && file.type.startsWith('image/') ? { scanEnabled: false } : {}),
+              ...(!scanEnabled && mimeType.startsWith('image/') ? { scanEnabled: false } : {}),
               uploadedAt: serverTimestamp()
             };
 
@@ -249,29 +275,42 @@ export class ReceiptService {
       return;
     }
 
-    // Unsubscribe from previous subscription
+    // Moving between pages keeps the same live list instead of downloading it again.
+    if (this.receiptsUnsubscribe && this.subscribedUserId === userId) return;
     this.unsubscribeFromReceipts();
+    this.subscribedUserId = this.ownerId = userId;
 
-    this.isLoading.set(true);
+    // Keep a list that is already on screen, for example after a failed connection.
+    this.isLoading.set(!this.receipts().length);
     this.error.set(null);
+    void this.showSavedReceipts(userId);
 
     try {
       const receiptsRef = collection(this.db, `users/${userId}/receipts`);
       const q = query(receiptsRef, orderBy('createdAt', 'desc'));
+      const known = new Map<string, Receipt>();
 
       this.receiptsUnsubscribe = onSnapshot(
         q,
         (snapshot) => {
-          const receipts = snapshot.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          })) as Receipt[];
+          // Rebuild only what changed, so one new receipt does not redraw the rest.
+          for (const { doc: changed, type } of snapshot.docChanges()) {
+            if (type === 'removed') known.delete(changed.id);
+            else known.set(changed.id, { id: changed.id, ...changed.data() } as Receipt);
+          }
+          const receipts = snapshot.docs.map(item =>
+            known.get(item.id) ?? { id: item.id, ...item.data() } as Receipt
+          );
           trackFirstReceiptProcessed(userId, receipts);
           this.receipts.set(receipts);
           this.isLoading.set(false);
+          // An offline SDK can report an empty list before it reaches the server.
+          if (!snapshot.metadata.fromCache) this.isLive.set(true);
+          this.saveReceipts(userId);
         },
         (error) => {
           console.error('Error subscribing to receipts:', error);
+          this.unsubscribeFromReceipts();
           this.error.set('Failed to load receipts');
           this.isLoading.set(false);
         }
@@ -287,10 +326,39 @@ export class ReceiptService {
    * Unsubscribe from receipt updates
    */
   unsubscribeFromReceipts(): void {
-    if (this.receiptsUnsubscribe) {
-      this.receiptsUnsubscribe();
-      this.receiptsUnsubscribe = null;
-    }
+    this.receiptsUnsubscribe?.();
+    this.receiptsUnsubscribe = null;
+    this.subscribedUserId = null;
+    this.isLive.set(false);
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+  }
+
+  /** Show the last visit's receipts while the live list is on its way. */
+  private async showSavedReceipts(userId: string): Promise<void> {
+    const saved = await readLocal<unknown[]>('receipts', userId);
+    if (!Array.isArray(saved) || !saved.length) return;
+    if (this.subscribedUserId !== userId || !this.isLoading() || this.isLive()) return;
+    this.receipts.set(unpackTimestamps(saved) as Receipt[]);
+    this.isLoading.set(false);
+  }
+
+  private saveReceipts(userId: string): void {
+    if (!this.isLive()) return;
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      if (this.subscribedUserId !== userId) return;
+      // The raw model response is only for debugging and would dominate the size.
+      const slim = this.receipts().map(receipt => receipt.extraction?.rawResponse
+        ? { ...receipt, extraction: { ...receipt.extraction, rawResponse: undefined } } : receipt);
+      void writeLocal('receipts', userId, packTimestamps(slim));
+    }, 1000);
+  }
+
+  /** The copy already on screen, so opening a receipt never starts with a blank page. */
+  findReceipt(receiptId: string): Receipt | null {
+    return this.receipts().find(receipt => receipt.id === receiptId) ?? null;
   }
 
   /**
@@ -379,8 +447,12 @@ export class ReceiptService {
    * Get download URL for a receipt file
    */
   async getReceiptFileUrl(storagePath: string): Promise<string> {
-    const storageRef = ref(this.storage, storagePath);
-    return getDownloadURL(storageRef);
+    return this.links.get(storagePath);
+  }
+
+  /** Allow a fresh attempt when someone asks to try again. */
+  retryFile(storagePath: string): void {
+    this.links.forget(storagePath);
   }
 
   async getReceiptPreviewUrl(receipt: Receipt): Promise<string> {
@@ -576,13 +648,29 @@ export class ReceiptService {
     return null;
   }
 
+  // Totals, charts and lists all ask for these. Work each out once per receipt.
+  private readonly amounts = new WeakMap<Receipt, { value: number | null }>();
+  private readonly dates = new WeakMap<Receipt, { value: Date | null }>();
+
   getEffectiveAmount(receipt: Receipt): number | null {
+    let known = this.amounts.get(receipt);
+    if (!known) this.amounts.set(receipt, known = { value: this.readAmount(receipt) });
+    return known.value;
+  }
+
+  getEffectiveDate(receipt: Receipt): Date | null {
+    let known = this.dates.get(receipt);
+    if (!known) this.dates.set(receipt, known = { value: this.readDate(receipt) });
+    return known.value;
+  }
+
+  private readAmount(receipt: Receipt): number | null {
     const normalizedTopLevel = this.parseAmount(receipt.totalAmount);
     if (normalizedTopLevel !== null) return normalizedTopLevel;
     return this.parseAmount(receipt.extraction?.totalAmount?.value);
   }
 
-  getEffectiveDate(receipt: Receipt): Date | null {
+  private readDate(receipt: Receipt): Date | null {
     const explicitDate = this.parseDateValue(receipt.date);
     if (explicitDate) return explicitDate;
 

@@ -17,10 +17,23 @@ export class GettingStartedService {
   readonly ready = signal(false);
 
   async load(): Promise<void> {
-    const uid = this.auth.user()?.id;
+    const profile = this.auth.user();
+    const uid = profile?.id;
     if (!uid) return;
+    // Returning to the dashboard does not need another round trip.
+    if (this.uid === uid && this.ready() && !this.error()) return;
     if (this.uid !== uid) { this.progress.set(null); this.retryChange = null; }
     this.uid = uid;
+    // The guide is only offered below five receipts and until it is finished, so
+    // most visits can skip the server call that would report the same thing.
+    const finished = profile.gettingStarted && ['completed', 'dismissed'].includes(profile.gettingStarted.status);
+    if (finished || (profile.receiptCount ?? 0) >= 5) {
+      this.receiptCount.set(profile.receiptCount ?? null);
+      this.progress.set(profile.gettingStarted ?? null);
+      this.error.set(null);
+      this.ready.set(true);
+      return;
+    }
     this.ready.set(false);
     this.receiptCount.set(null);
     this.error.set(null);

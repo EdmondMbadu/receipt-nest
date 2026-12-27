@@ -191,6 +191,28 @@ function receiptModel() {
   return sharedReceiptModel;
 }
 
+const BUSY_WAITS_MS = [1_000, 3_000];
+
+/**
+ * The model turns requests away when it is busy (429 or 503). Those requests
+ * did no work, so asking again shortly is safe and saves the customer a retry.
+ * Every other error is reported at once.
+ */
+async function whenAvailable<T>(request: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const busy = /\b(429|503)\b|RESOURCE_EXHAUSTED|too many requests/i.test(message);
+      if (!busy || attempt >= BUSY_WAITS_MS.length) throw error;
+      const waitMs = Math.round(BUSY_WAITS_MS[attempt] * (1 + Math.random() * .5));
+      logger.warn("Receipt model busy, asking again", { attempt: attempt + 1, waitMs });
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
 async function extractWithGemini(
   fileBuffer: Buffer,
   mimeType: string
@@ -241,7 +263,7 @@ Return ONLY the JSON object, no other text.`;
   });
 
   const modelStart = performance.now();
-  const modelResult = await model.generateContent({
+  const modelResult = await whenAvailable(() => model.generateContent({
     contents: [
       {
         role: "user",
@@ -251,7 +273,7 @@ Return ONLY the JSON object, no other text.`;
         ],
       },
     ],
-  });
+  }));
 
   logger.info("Receipt model timing", {
     model: RECEIPT_MODEL_ID, inputMode: "inline",

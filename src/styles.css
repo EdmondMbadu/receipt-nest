@@ -5,10 +5,30 @@
 
 /* You can add global styles to this file, and also import other style files */
 
-/* Prevent horizontal scrolling on mobile */
+/* Prevent horizontal scrolling on mobile. `clip` holds the page still without
+   turning it into a second scroller, which broke sticky headers on phones. */
 html,
 body {
   overflow-x: hidden;
+  overflow-x: clip;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* No grey flash and no double-tap delay on anything that can be tapped. */
+a,
+button,
+label,
+input,
+select,
+textarea,
+[role="button"],
+[role="link"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 /* Better text wrapping on mobile */
@@ -17,9 +37,13 @@ body {
   overflow-wrap: break-word;
 }
 
-/* Smooth scrolling */
+/* Smooth scrolling within a page. A new page opens at the top at once. */
 html {
   scroll-behavior: smooth;
+}
+
+html.changing-page {
+  scroll-behavior: auto;
 }
 
 /* Cursor pointer for all clickable elements */
@@ -53,13 +77,16 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Smooth color transitions for theme switching */
-*,
-*::before,
-*::after {
-  transition-property: background-color, border-color;
-  transition-duration: 150ms;
-  transition-timing-function: ease-out;
+/* Smooth color transitions for theme switching. Giving every element a
+   transition is noticeable work on a phone, so it is kept to mouse devices. */
+@media (hover: hover) and (pointer: fine) {
+  *,
+  *::before,
+  *::after {
+    transition-property: background-color, border-color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
 }
 
 /* Disable transitions on page load to prevent flash */
@@ -101,3 +128,110 @@ body {
 /* Give short dashboards enough room to scroll controls above the guide. */
 .onboarding-active { padding-bottom: 75vh; }
 .onboarding-preview-active [data-onboarding] { scroll-margin-top: 7.5rem; }
+
+/* ── Phones ──────────────────────────────────────────────────────────────── */
+
+/* iPhones zoom the whole page when a smaller field is focused. */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  body {
+    text-rendering: auto;
+  }
+}
+
+.sheet-grip {
+  display: none;
+}
+
+/* Dialogs become bottom sheets, within reach of a thumb. */
+@media (max-width: 639.98px) {
+  .phone-sheet {
+    align-items: flex-end !important;
+    padding: 0 !important;
+    animation: sheet-fade 200ms ease-out;
+  }
+
+  .phone-sheet > :not(.absolute) {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 2rem) !important;
+    margin: 0 !important;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-width: 0;
+    border-radius: 1.5rem 1.5rem 0 0 !important;
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom)) !important;
+    animation: sheet-up 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .phone-sheet .sheet-grip {
+    position: relative;
+    display: block;
+    height: 1.75rem;
+    margin: -1.5rem -1.5rem 0;
+    touch-action: none;
+  }
+
+  .phone-sheet .sheet-grip::before {
+    content: "";
+    position: absolute;
+    top: 0.625rem;
+    left: 50%;
+    width: 2.5rem;
+    height: 0.25rem;
+    margin-left: -1.25rem;
+    border-radius: 1rem;
+    background: rgb(203 213 225);
+  }
+
+  .dark .phone-sheet .sheet-grip::before {
+    background: rgb(71 85 105);
+  }
+
+  /* The page behind a sheet or menu stays where it was. */
+  html:has(.phone-sheet),
+  html:has(.drawer.is-open) {
+    overflow: hidden;
+  }
+}
+
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+}
+
+@keyframes sheet-fade {
+  from { background-color: transparent; }
+}
+
+/* Blurring what is behind a panel is redrawn on every scrolled frame, and these
+   panels are almost opaque already. */
+@media (max-width: 1023.98px) {
+  app-shell [class*="backdrop-blur"],
+  app-shell .modal-backdrop {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* Opening a receipt slides it in; going back slides it away. */
+@media (max-width: 1023.98px) and (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(*) {
+    animation-duration: 240ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .page-forward::view-transition-old(root) { animation-name: page-back-out; }
+  .page-forward::view-transition-new(root) { animation-name: page-in; }
+  .page-back::view-transition-old(root) { z-index: 1; animation-name: page-out; }
+  .page-back::view-transition-new(root) { animation-name: page-back-in; }
+}
+
+@keyframes page-in { from { transform: translateX(100%); } }
+@keyframes page-out { to { transform: translateX(100%); } }
+@keyframes page-back-out { to { transform: translateX(-25%); filter: brightness(0.9); } }
+@keyframes page-back-in { from { transform: translateX(-25%); filter: brightness(0.9); } }

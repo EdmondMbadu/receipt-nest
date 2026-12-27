@@ -1,24 +1,26 @@
-<div [class.onboarding-active]="tour.active()" [class.onboarding-preview-active]="tour.preview()" class="min-h-screen bg-gradient-to-b from-slate-50 to-white px-3 py-4 pb-8 dark:from-slate-900 dark:to-slate-950/70 sm:px-6 sm:py-6">
+<div [class.onboarding-active]="tour.active()" [class.onboarding-preview-active]="tour.preview()" class="min-h-dvh bg-gradient-to-b from-slate-50 to-white px-3 pb-6 dark:from-slate-950 dark:to-slate-950 sm:px-6 sm:py-6">
   <div class="mx-auto max-w-5xl">
 
     <!-- Header -->
-    <header class="mb-5 flex items-start justify-between gap-3 sm:mb-6 sm:items-center">
-      <div class="flex min-w-0 items-center gap-3">
-        <a routerLink="/app"
-          class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800">
-          <svg class="h-5 w-5 text-slate-600 dark:text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+    <header class="detail-bar -mx-3 mb-3 flex items-center justify-between gap-2 px-1.5 sm:mx-0 sm:mb-6 sm:px-0">
+      <div class="flex min-w-0 items-center gap-1 sm:gap-3">
+        <button type="button" (click)="goBack()" aria-label="Back"
+          class="grid h-11 w-11 shrink-0 place-items-center rounded-full text-slate-700 active:bg-slate-200/70 dark:text-slate-200 dark:active:bg-slate-800 sm:border sm:border-slate-300 sm:bg-white sm:hover:bg-slate-50 sm:dark:border-slate-700 sm:dark:bg-slate-900 sm:dark:hover:bg-slate-800">
+          <svg class="h-6 w-6 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
           </svg>
-        </a>
+        </button>
         <div class="min-w-0">
-          <h1 class="truncate text-lg font-semibold text-slate-900 dark:text-white sm:text-xl">Receipt Details</h1>
+          <h1 class="truncate text-[17px] font-semibold text-slate-900 dark:text-white sm:text-xl">{{ receipt()?.merchant?.canonicalName || 'Receipt Details' }}</h1>
           <p class="hidden text-sm text-slate-500 dark:text-slate-400 sm:block">Review and edit receipt information</p>
         </div>
       </div>
       <button type="button" (click)="toggleTheme()"
-        class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900"
-        aria-label="Toggle theme">
-        {{ isDarkMode() ? '☀️' : '🌙' }}
+        class="grid h-11 w-11 shrink-0 place-items-center rounded-full active:bg-slate-200/70 dark:active:bg-slate-800 sm:border sm:border-slate-300 sm:bg-white sm:dark:border-slate-700 sm:dark:bg-slate-900"
+        [attr.aria-label]="isDarkMode() ? 'Use light mode' : 'Use dark mode'">
+        <svg class="h-[22px] w-[22px] text-slate-600 dark:text-slate-300" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="isDarkMode() ? 'M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z' : 'M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z'" />
+        </svg>
       </button>
     </header>
 
@@ -43,7 +45,7 @@
           <h3 class="font-semibold text-red-800 dark:text-red-300">Something went wrong</h3>
           <p class="mt-1 text-sm text-red-700 dark:text-red-400">{{ error() }}</p>
           <div class="mt-4 flex gap-3">
-            <button type="button" (click)="loadReceipt()"
+            <button type="button" (click)="tryAgain()"
               class="text-sm font-medium text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300">
               Try again
             </button>
@@ -76,9 +78,9 @@
       <div class="grid gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)] lg:items-start">
 
         <!-- Left: Receipt Image/Preview -->
-        <div class="min-w-0 space-y-4">
+        <div class="contents min-w-0 lg:block lg:space-y-4">
           <div
-            class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+            class="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
             <div class="p-4 border-b border-slate-200 dark:border-slate-800">
               <div class="flex items-center justify-between">
                 @if (scanUrl()) {
@@ -194,7 +196,7 @@
 
           <!-- Extraction Confidence -->
           <div *ngIf="receipt()!.extraction"
-            class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            class="order-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
             <h3 class="text-sm font-semibold text-slate-900 dark:text-white mb-3">Extraction Details</h3>
             <div class="space-y-2 text-xs">
               <div class="flex justify-between">
@@ -228,7 +230,7 @@
         </div>
 
         <!-- Right: Edit Form -->
-        <div class="min-w-0 space-y-4">
+        <div class="order-2 min-w-0 space-y-4">
           <div
             class="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-6">
             <div data-onboarding="details" class="space-y-5">
@@ -255,7 +257,7 @@
               </label>
               <div class="relative">
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">$</span>
-                <input type="number" step="0.01" [ngModel]="editAmount()" (ngModelChange)="editAmount.set($event)"
+                <input type="number" inputmode="decimal" step="0.01" [ngModel]="editAmount()" (ngModelChange)="editAmount.set($event)"
                   class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-7 pr-3 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
                   placeholder="0.00" />
               </div>
@@ -304,14 +306,14 @@
           </div>
 
           <!-- Action Buttons -->
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
+          <div class="save-bar grid grid-cols-[auto_minmax(0,1fr)] gap-3">
             <button type="button" (click)="deleteReceipt()"
-              class="order-2 rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-400 dark:hover:bg-red-900/20 sm:order-1">
+              class="rounded-xl border border-red-300 bg-white px-4 py-3 sm:rounded-lg sm:py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-400 dark:hover:bg-red-900/20">
               Delete
             </button>
             <button type="button" (click)="confirmReceipt()" [disabled]="isSaving()"
-              class="order-1 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-500/30 transition-all hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-950 dark:hover:bg-emerald-400 sm:order-2">
-              {{ isSaving() ? 'Saving...' : (needsReview() ? 'Confirm & Save' : 'Save Changes') }}
+              class="rounded-xl bg-emerald-500 px-4 py-3 sm:rounded-lg sm:py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-500/30 transition-all hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-950 dark:hover:bg-emerald-400">
+              {{ isSaving() ? 'Saving...' : justSaved() ? 'Saved ✓' : (needsReview() ? 'Confirm & Save' : 'Save Changes') }}
             </button>
           </div>
 
@@ -327,11 +329,11 @@
 
 <!-- Image Modal -->
 <div *ngIf="showImageModal()"
-  class="fixed inset-0 z-50 flex cursor-pointer items-start justify-center overflow-auto bg-black/80 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+  class="fixed inset-0 z-50 flex cursor-pointer items-start justify-center overflow-auto bg-black/90 p-0 sm:bg-black/80 sm:backdrop-blur-sm sm:items-center sm:p-4"
   (click)="closeImageModal()">
   <div class="relative w-full max-w-5xl overflow-auto rounded-lg">
     <button type="button" aria-label="Close receipt" (click)="closeImageModal()"
-      class="absolute top-2 right-2 z-10 h-10 w-10 rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors flex items-center justify-center">
+      class="viewer-close fixed right-3 z-10 h-11 w-11 sm:absolute sm:right-2 sm:top-2 rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors flex items-center justify-center">
       <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
       </svg>

@@ -1,25 +1,45 @@
-import { Component, ElementRef, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs/operators';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { AuthService } from '../../services/auth.service';
 import { ThemeService } from '../../services/theme.service';
 import { AiInsightsService } from '../../services/ai-insights.service';
 import { ShareService } from '../../services/share.service';
+import { ReceiptUploadsService } from '../../services/receipt-uploads.service';
 import { NotificationSettings } from '../../models/user.model';
 import { getEffectiveSubscriptionPlan } from '../../utils/subscription.utils';
 import { AccountMenuComponent } from '../../components/account-menu/account-menu.component';
+import { UploadActivityComponent } from '../../components/upload-activity/upload-activity.component';
+import { SwipeDismissDirective } from '../../utils/swipe-dismiss.directive';
+import { app } from '../../../../environments/environments';
+
+interface MenuItem { label: string; icon: string; action: () => void | Promise<void>; danger?: boolean; }
+
+const MENU_ICONS = {
+  plan: 'M13 3L4.5 13.5H12L11 21l8.5-10.5H12z',
+  settings: 'M4 7h9m5 0h2M4 17h2m5 0h9M15.5 9.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8.5 19.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
+  help: 'M12 21a9 9 0 100-18 9 9 0 000 18zM9.6 9.3a2.5 2.5 0 014.85.8c0 1.7-2.45 2.1-2.45 3.6M12 16.7h.01',
+  feedback: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
+  billing: 'M3 6.5h18v11H3zM3 10.5h18M7 14.5h3',
+  admin: 'M12 3.5l7.5 3.3v5.2c0 4.3-3 7.4-7.5 8.5-4.5-1.1-7.5-4.2-7.5-8.5V6.8z',
+  logout: 'M14.5 8V5.5A1.5 1.5 0 0013 4H6.5A1.5 1.5 0 005 5.5v13A1.5 1.5 0 006.5 20H13a1.5 1.5 0 001.5-1.5V16M10 12h10m0 0l-3-3m3 3l-3 3'
+};
 
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, AccountMenuComponent],
+  imports: [
+    CommonModule, RouterOutlet, RouterLink, RouterLinkActive, AccountMenuComponent,
+    UploadActivityComponent, SwipeDismissDirective
+  ],
   templateUrl: './app-shell.component.html',
   styleUrl: './app-shell.component.css'
 })
-export class AppShellComponent {
+export class AppShellComponent implements OnDestroy {
   private readonly desktopSidebarStorageKey = 'appShellDesktopSidebarExpanded';
   private readonly deleteKeyword = 'DELETE';
   private readonly auth = inject(AuthService);
@@ -28,6 +48,7 @@ export class AppShellComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly aiService = inject(AiInsightsService);
   private readonly shareService = inject(ShareService);
+  readonly uploads = inject(ReceiptUploadsService);
 
   readonly user = this.auth.user;
   readonly isDarkMode = this.theme.isDarkMode;
@@ -107,6 +128,44 @@ export class AppShellComponent {
   readonly isInsightsRoute = computed(() => this.currentUrl().startsWith('/app/insights'));
   readonly isHelpRoute = computed(() => this.currentUrl().split(/[?#]/)[0] === '/app/help');
 
+  /** The same three destinations, in the same order, as the native app. */
+  readonly tabs = [
+    { path: '/app', label: 'Home', icon: 'M4 10.7L12 4l8 6.7V19a1 1 0 01-1 1h-4.5v-5.5h-5V20H5a1 1 0 01-1-1z' },
+    { path: '/app/insights', label: 'Insights', icon: 'M5 20v-7M12 20V4M19 20v-10' },
+    { path: '/app/folders', label: 'Collections', icon: 'M12 4l8.5 4.5L12 13 3.5 8.5zM4.5 12.5L12 16.5l7.5-4M4.5 16.2L12 20.2l7.5-4' }
+  ];
+  readonly activeTab = computed(() => {
+    const path = this.currentUrl().split(/[?#]/)[0];
+    if (path.startsWith('/app/insights')) return '/app/insights';
+    if (path.startsWith('/app/folders') || path.startsWith('/app/categories')) return '/app/folders';
+    return path === '/app' ? '/app' : '';
+  });
+  /** The tabs step aside while the on-screen keyboard is up, as they do in the native app. */
+  readonly keyboardOpen = signal(false);
+  private readonly viewport = typeof window === 'undefined' ? null : window.visualViewport;
+  private readonly followViewport = () => {
+    if (!this.viewport) return;
+    const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName ?? '');
+    this.keyboardOpen.set(typing && window.innerHeight - this.viewport.height * this.viewport.scale > 150);
+    const root = document.documentElement.style;
+    root.setProperty('--visible-height', `${Math.round(this.viewport.height)}px`);
+    root.setProperty('--visible-top', `${Math.round(this.viewport.offsetTop)}px`);
+  };
+
+  readonly menuItems = computed<MenuItem[]>(() => {
+    const profile = this.user();
+    const items: MenuItem[] = [
+      { label: this.isFreePlan() ? 'Upgrade' : 'Plan', icon: MENU_ICONS.plan, action: () => this.navigateToPricing() },
+      { label: 'Settings', icon: MENU_ICONS.settings, action: () => this.openSettingsModal('general') },
+      { label: 'Help & getting started', icon: MENU_ICONS.help, action: () => { void this.router.navigate(['/app/help']); } },
+      { label: 'Feedback', icon: MENU_ICONS.feedback, action: () => this.navigateToFeedback() }
+    ];
+    if (profile?.stripeCustomerId) items.push({ label: 'Manage billing', icon: MENU_ICONS.billing, action: () => this.openBilling() });
+    if (profile?.role === 'admin') items.push({ label: 'Admin', icon: MENU_ICONS.admin, action: () => { void this.router.navigate(['/app/admin']); } });
+    items.push({ label: 'Log out', icon: MENU_ICONS.logout, action: () => this.logout(), danger: true });
+    return items;
+  });
+
   readonly isFreePlan = computed(() => {
     const profile = this.user();
     return getEffectiveSubscriptionPlan(profile) === 'free';
@@ -128,6 +187,10 @@ export class AppShellComponent {
   });
 
   constructor() {
+    this.viewport?.addEventListener('resize', this.followViewport);
+    this.viewport?.addEventListener('scroll', this.followViewport);
+    this.followViewport();
+
     if (typeof localStorage === 'undefined') {
       return;
     }
@@ -171,6 +234,36 @@ export class AppShellComponent {
       replaceUrl: true
     });
   });
+
+  ngOnDestroy(): void {
+    this.viewport?.removeEventListener('resize', this.followViewport);
+    this.viewport?.removeEventListener('scroll', this.followViewport);
+  }
+
+  /** Tapping the current tab returns to the top of it. */
+  selectTab(path: string, event: Event): void {
+    if (this.currentUrl().split(/[?#]/)[0] !== path) return;
+    event.preventDefault();
+    this.scrollToTop();
+  }
+
+  scrollToTop(): void {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  chooseMenuItem(item: MenuItem): void {
+    this.closeSidebar();
+    void item.action();
+  }
+
+  private async openBilling(): Promise<void> {
+    try {
+      const response = await httpsCallable<unknown, { url: string }>(getFunctions(app), 'createPortalSession')({});
+      window.location.assign(response.data.url);
+    } catch {
+      this.navigateToPricing();
+    }
+  }
 
   closeSidebar(): void {
     this.sidebarOpen.set(false);

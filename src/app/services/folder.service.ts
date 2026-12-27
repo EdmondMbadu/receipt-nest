@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import {
   Firestore,
   Timestamp,
@@ -31,10 +31,25 @@ export class FolderService {
   readonly folders = signal<Folder[]>([]);
   readonly isLoading = signal(false);
   readonly error = signal<string | null>(null);
+  /** True once the server's own list has arrived. Automatic collections wait for it. */
+  readonly isLive = signal(false);
 
   readonly folderCount = computed(() => this.folders().length);
 
   private foldersUnsubscribe: Unsubscribe | null = null;
+  private subscribedUserId: string | null = null;
+  private ownerId: string | null = null;
+  private failedSync = '';
+
+  private readonly accountChanged = effect(() => {
+    const userId = this.auth.user()?.id ?? null;
+    untracked(() => {
+      if (!this.ownerId || this.ownerId === userId) return;
+      this.ownerId = null;
+      this.unsubscribeFromFolders();
+      this.folders.set([]);
+    });
+  });
   private autoSyncInFlight = false;
   private autoSyncQueued = false;
   private pendingAutoSyncReceipts: Receipt[] = [];
@@ -52,9 +67,12 @@ export class FolderService {
       return;
     }
 
+    // Moving between a collection and the list keeps the same subscription.
+    if (this.foldersUnsubscribe && this.subscribedUserId === userId) return;
     this.unsubscribeFromFolders();
+    this.subscribedUserId = this.ownerId = userId;
 
-    this.isLoading.set(true);
+    this.isLoading.set(!this.folders().length);
     this.error.set(null);
 
     try {
@@ -71,9 +89,11 @@ export class FolderService {
 
           this.folders.set(folders);
           this.isLoading.set(false);
+          if (!snapshot.metadata.fromCache) this.isLive.set(true);
         },
         (error) => {
           console.error('Error subscribing to folders:', error);
+          this.unsubscribeFromFolders();
           this.error.set('Failed to load collections');
           this.isLoading.set(false);
         }
@@ -90,6 +110,8 @@ export class FolderService {
       this.foldersUnsubscribe();
       this.foldersUnsubscribe = null;
     }
+    this.subscribedUserId = null;
+    this.isLive.set(false);
   }
 
   async createFolder(name: string, receiptIds: string[]): Promise<void> {
@@ -115,6 +137,8 @@ export class FolderService {
   }
 
   async syncAutoFolders(receipts: Receipt[]): Promise<void> {
+    // Comparing against a partial list would delete or duplicate collections.
+    if (!this.isLive()) return;
     this.pendingAutoSyncReceipts = receipts;
 
     if (this.autoSyncInFlight) {
@@ -273,7 +297,12 @@ export class FolderService {
       currentAutoFolders.map((folder) => [this.getAutoCompositeKey(folder.autoType!, folder.autoKey!), folder])
     );
 
-    const tasks: Promise<void>[] = [];
+    const tasks: (() => Promise<void>)[] = [];
+    const attempt = JSON.stringify([
+      groups.map(group => [group.type, group.key, group.name, group.receiptIds]),
+      currentAutoFolders.map(folder => [folder.id, folder.name, folder.receiptIds])
+    ]);
+    if (attempt === this.failedSync) return;
 
     for (const group of groups) {
       const compositeKey = this.getAutoCompositeKey(group.type, group.key);
@@ -281,7 +310,7 @@ export class FolderService {
 
       if (!existing) {
         const foldersRef = collection(this.db, this.getFoldersPath());
-        tasks.push(
+        tasks.push(() =>
           addDoc(foldersRef, {
             userId,
             name: group.name,
@@ -303,7 +332,7 @@ export class FolderService {
       }
 
       const folderRef = doc(this.db, this.getFoldersPath(), existing.id);
-      tasks.push(
+      tasks.push(() =>
         updateDoc(folderRef, {
           name: group.name,
           receiptIds: group.receiptIds,
@@ -319,11 +348,19 @@ export class FolderService {
       }
 
       const folderRef = doc(this.db, this.getFoldersPath(), folder.id);
-      tasks.push(deleteDoc(folderRef));
+      tasks.push(() => deleteDoc(folderRef));
     }
 
     if (tasks.length > 0) {
-      await Promise.all(tasks);
+      try {
+        await Promise.all(tasks.map(task => task()));
+        this.failedSync = '';
+      } catch (error) {
+        // A refused write puts the old list back, which asks for the same change
+        // again. Remember it so one refusal cannot become an endless retry.
+        this.failedSync = attempt;
+        throw error;
+      }
     }
   }
 

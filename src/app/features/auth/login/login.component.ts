@@ -36,6 +36,7 @@ export class LoginComponent {
   resetErrorMessage = '';
 
   constructor() {
+    this.authService.preparePopupSignIn();
     this.title.setTitle('Sign In - ReceiptNest');
     this.meta.updateTag({ name: 'description', content: 'Sign in to your ReceiptNest account.' });
     this.meta.updateTag({ name: 'robots', content: 'noindex, follow' });

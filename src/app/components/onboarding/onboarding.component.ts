@@ -6,7 +6,7 @@ import { trackGettingStarted } from '../../utils/getting-started';
 
 const STEPS: Record<TourStep, {number: number; target: string; title: string; copy: string; action?: string}> = {
   add: {number:1,target:'add',title:'Start here: add a receipt.',copy:'Tap this button to scan paper or upload a photo or PDF. We’ll guide you through the real upload.',action:'Add Receipt'},
-  choose: {number:2,target:'upload-options',title:'Choose how to add it.',copy:'Use Scan Receipt for paper, or Upload Existing File for a photo or PDF you already have.',action:'Choose a file'},
+  choose: {number:2,target:'upload-options',title:'Choose how to add it.',copy:'Use the camera for paper, or choose a photo or PDF you already have.',action:'Choose a file'},
   process: {number:2,target:'process',title:'Ready? Process your receipt.',copy:'Check the preview above. This button uploads your receipt so we can read and organize the details.',action:'Process Receipt'},
   uploading: {number:2,target:'upload-progress',title:'Your receipt is uploading.',copy:'Keep this window open. The next tip appears when your receipt reaches the dashboard.'},
   processing: {number:3,target:'receipt',title:'We’re reading the details.',copy:'ReceiptNest is finding the merchant, amount, date and category. You can leave the guide and come back later.'},

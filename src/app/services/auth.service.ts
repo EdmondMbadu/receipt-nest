@@ -7,11 +7,15 @@ import {
   OAuthProvider,
   User,
   UserCredential,
+  browserLocalPersistence,
+  browserSessionPersistence,
   confirmPasswordReset as firebaseConfirmPasswordReset,
   createUserWithEmailAndPassword,
   getAuth,
   getAdditionalUserInfo,
   getIdToken,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
   reload,
   reauthenticateWithCredential,
@@ -38,6 +42,8 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app } from '../../../environments/environments';
 import { NotificationSettings, SignupSource, UserProfile } from '../models/user.model';
 import { trackSignup } from '../utils/signup-analytics';
+import { clearLocal } from '../utils/local-store';
+import { clearCachedSession, readCachedSession, writeCachedSession } from '../utils/session-cache';
 
 const LAST_SEEN_UPDATE_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -51,6 +57,8 @@ export class AuthService {
   private readonly db: Firestore | null;
   private readonly functions: ReturnType<typeof getFunctions> | null;
 
+  /** False when this page was started for an existing session, without the sign-in popup code. */
+  private popupReady = true;
   private initialized = false;
   private readonly initPromise: Promise<void>;
   private userProfileUnsubscribe: Unsubscribe | null = null;
@@ -82,7 +90,7 @@ export class AuthService {
       return;
     }
 
-    this.auth = getAuth(app);
+    this.auth = this.startAuth();
     this.db = getFirestore(app);
     this.functions = getFunctions(app);
     this.registerLastSeenTracking();
@@ -102,9 +110,13 @@ export class AuthService {
 
         try {
           if (!firebaseUser) {
-            this.clearUserProfileSubscription();
-            this.user.set(null);
+            this.endLocalSession();
             return;
+          }
+
+          if (this.user() && this.user()?.id !== firebaseUser.uid) {
+            // Another account signed in since the last visit.
+            this.endLocalSession();
           }
 
           const userProfile = await this.loadSignedInUserProfile(firebaseUser);
@@ -117,11 +129,48 @@ export class AuthService {
           void this.runPostSignInSync(firebaseUser.uid, userProfile, lastLoginAt, firebaseUser.emailVerified);
         } catch (error) {
           console.error('Failed to load auth state', error);
-          this.user.set(null);
+          // A dropped connection must not sign out someone Firebase still recognizes.
+          if (firebaseUser && this.user()?.id === firebaseUser.uid) {
+            this.subscribeToUserProfile(firebaseUser.uid);
+          } else {
+            this.user.set(null);
+          }
         } finally {
           settleAuthState();
         }
       });
+    });
+  }
+
+  /**
+   * On phones and Safari, getAuth() downloads Google's sign-in frame before it
+   * reports the current user. That is needed on the sign-in page and wasted
+   * time for someone who is already signed in.
+   */
+  private startAuth(): Auth {
+    if (globalThis.location.pathname.startsWith('/app') && readCachedSession()) {
+      try {
+        const auth = initializeAuth(app, {
+          persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence]
+        });
+        this.popupReady = false;
+        return auth;
+      } catch {
+        // Auth was already started elsewhere on this page.
+      }
+    }
+    return getAuth(app);
+  }
+
+  /** The sign-in pages need the popup code, which must be ready before the button is tapped. */
+  preparePopupSignIn(): void {
+    if (!this.isBrowser || this.popupReady) return;
+    this.popupReady = true;
+    void this.initPromise.then(() => {
+      if (this.user()) return;
+      // The session that skipped it has ended. A fresh page starts with it.
+      clearCachedSession();
+      globalThis.location.reload();
     });
   }
 
@@ -203,8 +252,7 @@ export class AuthService {
         return existingProfile;
       }
 
-      this.clearUserProfileSubscription();
-      this.user.set(null);
+      this.endLocalSession();
       return null;
     }
 
@@ -222,6 +270,7 @@ export class AuthService {
     }
 
     this.user.set(userProfile);
+    writeCachedSession(userProfile);
     this.subscribeToUserProfile(firebaseUser.uid);
     return userProfile;
   }
@@ -262,7 +311,8 @@ export class AuthService {
       this.syncLastSeenAt(uid, true)
     ];
 
-    if (emailVerified) {
+    // The server ignores repeats, but there is no reason to ask on every visit.
+    if (emailVerified && !userProfile.welcomeEmailSent) {
       tasks.push(this.sendWelcomeEmailIfNeeded());
     }
 
@@ -467,6 +517,14 @@ export class AuthService {
     this.clearUserProfileSubscription();
     await signOut(auth);
     this.lastSeenWriteAt = 0;
+    this.endLocalSession();
+  }
+
+  /** Forget the signed-in person and everything cached for them on this device. */
+  private endLocalSession(): void {
+    this.clearUserProfileSubscription();
+    clearCachedSession();
+    if (this.user()) void clearLocal();
     this.user.set(null);
   }
 
@@ -597,6 +655,17 @@ export class AuthService {
     return this.initPromise;
   }
 
+  /**
+   * Draw a signed-in page with the last known profile while Firebase confirms
+   * the session. Data requests wait for that confirmation inside the SDK. Only
+   * the signed-in routes call this, so prerendered pages hydrate unchanged.
+   */
+  resumeCachedSession(): boolean {
+    if (!this.isBrowser || this.initialized) return false;
+    if (!this.user()) this.user.set(readCachedSession());
+    return !!this.user();
+  }
+
   async waitForAuthState(): Promise<void> {
     await this.waitForInitialization();
 
@@ -628,11 +697,13 @@ export class AuthService {
         }
 
         const data = snapshot.data() as UserProfile;
-        this.user.set({
+        const profile: UserProfile = {
           ...data,
           id: uid,
           notificationSettings: this.getDefaultNotificationSettings(data)
-        });
+        };
+        this.user.set(profile);
+        writeCachedSession(profile);
       },
       (error) => {
         console.error('Failed to sync user profile', error);

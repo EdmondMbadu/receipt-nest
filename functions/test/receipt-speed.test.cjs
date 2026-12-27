@@ -30,7 +30,7 @@ test('worker retains extraction and validation contracts for originals, failures
       getGenerativeModel(config){return{generateContent:async request=>{
         current.requests.push({config,request});
         if(current.failStorage&&request.contents[0].parts[0].fileData)throw new Error(current.failStorage);
-        if(current.modelError)throw new Error(current.modelError);
+        if(current.modelError&&(current.failures===undefined||current.failures-->0))throw new Error(current.modelError);
         return{response:{candidates:[{content:{parts:[{text:current.response}]}}],usageMetadata:{promptTokenCount:10,candidatesTokenCount:10,totalTokenCount:20}}};
       }}};
     }};
@@ -145,9 +145,15 @@ test('worker retains extraction and validation contracts for originals, failures
     const empty = await run(worker, {response:JSON.stringify({total:0,balanceDue:0,merchant:'Example Mail'})});
     assert.equal(empty.result.proposed.totalAmount, undefined);
   });
-  for(const message of ['429 quota exceeded','GCS read deadline exceeded','503 unavailable'])await t.test(message,async()=>{
+  // A busy model did no work, so it is asked again, a limited number of times. Other errors are final.
+  for(const [message,requests] of [['429 quota exceeded',3],['503 unavailable',3],['GCS read deadline exceeded',1],['400 invalid argument',1]])await t.test(message,async()=>{
     const value=await run(worker,{modelError:message});
-    assert.equal(value.requests.length,1);assert.equal(value.downloads,1);assert.ok(value.result.failure);
+    assert.equal(value.requests.length,requests);assert.equal(value.downloads,1);assert.ok(value.result.failure);
+  });
+  await t.test('a receipt survives a busy moment without the customer noticing',async()=>{
+    const value=await run(worker,{modelError:'[429 Too Many Requests] Resource exhausted',failures:1});
+    assert.equal(value.requests.length,2);assert.equal(value.downloads,1);
+    assert.equal(value.result.failure,undefined);assert.equal(value.result.proposed.totalAmount,12.5);
   });
   for(const response of ['{broken','',JSON.stringify({merchant:'Corner Cafe',date:'2026-08-14',currency:'USD'})])await t.test('partial or malformed extraction preserves the existing result/failure',async()=>{
     const before=legacy?await run(legacy,{response}):null;

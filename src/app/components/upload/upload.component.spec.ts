@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AppConfigService } from '../../services/app-config.service';
 import { ReceiptService } from '../../services/receipt.service';
+import { ReceiptUploadsService } from '../../services/receipt-uploads.service';
 import { UploadComponent } from './upload.component';
 import { detectCameraFrame, scanPreview } from './receipt-scan-preview';
 
@@ -34,7 +35,6 @@ describe('Receipt photo uploads', () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(UploadComponent);
     const component = fixture.componentInstance;
-    component.autoOpenScannerOnTouch = false;
     fixture.detectChanges();
     return { component, uploadReceipt };
   }
@@ -55,8 +55,9 @@ describe('Receipt photo uploads', () => {
     const preview = new Image();
     preview.src = component.previewUrl()!;
     await preview.decode();
-    expect(preview.width).toBeCloseTo(350, -1);
-    expect(preview.height).toBeCloseTo(920, -1);
+    // Print is enlarged for reading, and the page keeps the shape of the paper.
+    expect(preview.width).toBeGreaterThan(800);
+    expect(preview.height / preview.width).toBeCloseTo((860 + 32) / (290 + 32), 0);
     const scan = component.previewUrl();
     component.showOriginal.set(true);
     expect(component.previewUrl()).not.toBe(scan);
@@ -114,6 +115,18 @@ describe('Receipt photo uploads', () => {
     expect(component.minimized()).toBeFalse();
     expect(component.errorMessage()).toBe('Connection lost');
     expect(component.selectedFile()).toBe(file);
+  });
+
+  it('hands the photo to the background when the page that opened it wants to move on', async () => {
+    const { component, uploadReceipt } = await setup();
+    component.inBackground = true;
+    const file = new File(['pdf'], 'receipt.pdf', { type: 'application/pdf' });
+    await component['handleFile'](file);
+    const uploads = TestBed.inject(ReceiptUploadsService);
+    const start = spyOn(uploads, 'start');
+    await component.upload();
+    expect(start).toHaveBeenCalledOnceWith(file, true);
+    expect(uploadReceipt).not.toHaveBeenCalled();
   });
 
   it('declines an empty frame without claiming it was scanned', async () => {

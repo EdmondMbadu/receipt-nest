@@ -28,3 +28,40 @@ input[type="number"] {
   background: #047857;
   color: white;
 }
+
+.viewer-close {
+  top: calc(env(safe-area-inset-top) + .75rem);
+}
+
+@media (max-width: 639.98px) {
+  .detail-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    min-height: 3.5rem;
+    padding-top: env(safe-area-inset-top);
+    background: rgb(248 250 252);
+    border-bottom: 1px solid rgb(226 232 240 / .8);
+  }
+
+  :host-context(.dark) .detail-bar {
+    background: rgb(2 6 23);
+    border-bottom-color: rgb(30 41 59);
+  }
+
+  /* Saving is always within reach while the form is on screen. */
+  .save-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    margin: 0 -.75rem;
+    padding: .75rem .75rem max(.75rem, env(safe-area-inset-bottom));
+    background: rgb(255 255 255 / .96);
+    border-top: 1px solid rgb(226 232 240 / .8);
+  }
+
+  :host-context(.dark) .save-bar {
+    background: rgb(2 6 23 / .96);
+    border-top-color: rgb(30 41 59);
+  }
+}

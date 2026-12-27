@@ -41,7 +41,7 @@ export async function saveReceiptScan(
       if (!snap.exists || snap.get("processingAttempt.id") !== attemptId ||
           snap.get("file.storagePath") !== originalPath || snap.get("scan.storagePath")) return false;
       tx.update(ref, {
-        scan: { storagePath, width: result.width, height: result.height, sizeBytes: result.bytes.length, version: 1 },
+        scan: { storagePath, width: result.width, height: result.height, sizeBytes: result.bytes.length, version: 2 },
       });
       return true;
     });

@@ -41,6 +41,7 @@ export class RegisterComponent {
   errorMessage = '';
 
   constructor() {
+    this.authService.preparePopupSignIn();
     this.title.setTitle('Create Account - ReceiptNest');
     this.meta.updateTag({ name: 'description', content: 'Create your ReceiptNest account.' });
     this.meta.updateTag({ name: 'robots', content: 'noindex, follow' });

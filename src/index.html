@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <title>ReceiptNest — Receipt App for Freelancers. No Accounting Software.</title>
   <base href="/">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 
   <!-- Primary SEO Meta Tags -->
   <meta name="description" content="Capture receipt photos, PDFs, and forwarded emails. Review purchases, keep originals, and export a CSV for your accountant. No bank connection required.">
@@ -98,7 +98,29 @@
 
   <!-- Favicons -->
   <link rel="icon" type="image/png" href="receipt-nest.png">
-  <link rel="apple-touch-icon" href="receipt-nest.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="/app.webmanifest">
+
+  <!-- The signed-in app draws its frame before any script has downloaded. -->
+  <script>
+    if (/^\/app(\/|$)/.test(location.pathname)) (function () {
+      var root = document.documentElement, saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (e) {}
+      var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      root.classList.add('app-starting');
+      if (dark) root.classList.add('dark');
+      document.querySelector('meta[name="theme-color"]').content = dark ? '#020617' : '#ffffff';
+    })();
+  </script>
+  <style>
+    .app-starting app-root > main { display: none; }
+    #starting { position: fixed; inset: 0; z-index: 100; box-sizing: border-box; padding: calc(env(safe-area-inset-top) + 4.5rem) 1rem 0; background: #fff; }
+    #starting b { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; display: grid; height: 3.5rem; place-items: center; border-bottom: 1px solid #e2e8f0; color: #0f172a; font: 600 1rem/1 system-ui, sans-serif; letter-spacing: -.01em; }
+    #starting i { display: block; height: 4rem; margin: 0 auto 1rem; max-width: 72rem; border-radius: 1.25rem; background: #f1f5f9; animation: starting 1s ease-in-out infinite alternate; }
+    #starting i:first-of-type { height: 20rem; border-radius: 1.5rem; }
+    .dark #starting { background: #020617; } .dark #starting b { color: #fff; border-color: #1e293b; } .dark #starting i { background: #0f172a; }
+    @keyframes starting { from { opacity: .5; } }
+  </style>
 </head>
 
 <body>
@@ -127,6 +149,10 @@
       </p>
     </main>
   </app-root>
+  <script>
+    if (document.documentElement.classList.contains('app-starting')) document.body.insertAdjacentHTML('beforeend',
+      '<div id="starting" role="status" aria-label="Opening ReceiptNest"><b>ReceiptNest</b><i></i><i></i><i></i><i></i></div>');
+  </script>
 </body>
 
 </html>

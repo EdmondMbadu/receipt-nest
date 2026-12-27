@@ -1,13 +1,13 @@
-import { Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
+import { ReceiptThumbComponent } from '../../components/receipt-thumb/receipt-thumb.component';
 import { Category, DEFAULT_CATEGORIES, getCategoryById } from '../../models/category.model';
 import { Folder } from '../../models/folder.model';
-import { Receipt, receiptPreviewPath } from '../../models/receipt.model';
+import { Receipt } from '../../models/receipt.model';
 import { FolderService } from '../../services/folder.service';
-import { PdfThumbnailService } from '../../services/pdf-thumbnail.service';
 import { ReceiptService } from '../../services/receipt.service';
 
 type CatTimeRange = 'month' | 'year' | 'allTime';
@@ -34,14 +34,13 @@ interface FolderListItem {
 @Component({
   selector: 'app-folders',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, ReceiptThumbComponent],
   templateUrl: './folders.component.html',
   styleUrl: './folders.component.css'
 })
-export class FoldersComponent implements OnInit, OnDestroy {
+export class FoldersComponent implements OnInit {
   private readonly receiptService = inject(ReceiptService);
   private readonly folderService = inject(FolderService);
-  private readonly pdfThumbnailService = inject(PdfThumbnailService);
 
   readonly folders = this.folderService.folders;
   readonly foldersLoading = this.folderService.isLoading;
@@ -66,9 +65,6 @@ export class FoldersComponent implements OnInit, OnDestroy {
 
   readonly mutationLoading = signal(false);
   readonly mutationError = signal<string | null>(null);
-
-  readonly imageUrls = signal<Record<string, string>>({});
-  readonly loadingImages = signal<Set<string>>(new Set());
 
   readonly receiptMap = computed(() => {
     const map = new Map<string, Receipt>();
@@ -303,15 +299,9 @@ export class FoldersComponent implements OnInit, OnDestroy {
     return this.folderName().trim().length > 0 && this.selectedCount() > 0 && !this.mutationLoading();
   });
 
-  private readonly imageEffect = effect(() => {
-    const receipts = this.receipts();
-    for (const receipt of receipts) {
-      this.loadImageUrl(receipt);
-    }
-  });
-
   private readonly autoFolderSyncEffect = effect(() => {
-    if (this.receiptsLoading() || this.foldersLoading()) {
+    // Cached lists are for display. Only the server's own lists may change collections.
+    if (!this.receiptService.isLive() || !this.folderService.isLive()) {
       return;
     }
 
@@ -324,11 +314,6 @@ export class FoldersComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.receiptService.subscribeToReceipts();
     this.folderService.subscribeToFolders();
-  }
-
-  ngOnDestroy(): void {
-    this.folderService.unsubscribeFromFolders();
-    this.receiptService.unsubscribeFromReceipts();
   }
 
   openCreateModal(): void {
@@ -427,14 +412,6 @@ export class FoldersComponent implements OnInit, OnDestroy {
     }
   }
 
-  getImageUrl(receipt: Receipt): string | null {
-    return this.imageUrls()[receiptPreviewPath(receipt)] ?? null;
-  }
-
-  isPdf(receipt: Receipt): boolean {
-    return receipt.file?.mimeType === 'application/pdf' || receipt.file?.originalName?.toLowerCase().endsWith('.pdf');
-  }
-
   formatCurrency(amount: number): string {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
@@ -498,55 +475,6 @@ export class FoldersComponent implements OnInit, OnDestroy {
         ...group,
         receipts: [...group.receipts].sort((a, b) => this.getReceiptDateValue(b) - this.getReceiptDateValue(a))
       }));
-  }
-
-  private async loadImageUrl(receipt: Receipt): Promise<void> {
-    const storagePath = receiptPreviewPath(receipt);
-    if (!storagePath) {
-      return;
-    }
-
-    if (this.imageUrls()[storagePath] || this.loadingImages().has(storagePath)) {
-      return;
-    }
-
-    this.loadingImages.update((current) => {
-      const next = new Set(current);
-      next.add(storagePath);
-      return next;
-    });
-
-    try {
-      const url = await this.receiptService.getReceiptPreviewUrl(receipt);
-
-      if (this.isPdf(receipt)) {
-        try {
-          const thumbnail = await this.pdfThumbnailService.generateThumbnail(url, 0.7);
-          this.imageUrls.update((current) => ({
-            ...current,
-            [storagePath]: thumbnail
-          }));
-        } catch {
-          this.imageUrls.update((current) => ({
-            ...current,
-            [storagePath]: url
-          }));
-        }
-      } else {
-        this.imageUrls.update((current) => ({
-          ...current,
-          [storagePath]: url
-        }));
-      }
-    } catch (error) {
-      console.error('Failed to load folder preview image:', error);
-    } finally {
-      this.loadingImages.update((current) => {
-        const next = new Set(current);
-        next.delete(storagePath);
-        return next;
-      });
-    }
   }
 
   private extractReceiptDate(receipt: Receipt): Date | null {

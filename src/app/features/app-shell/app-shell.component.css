@@ -258,3 +258,216 @@
   border-color: rgba(71, 85, 105, 0.8);
   background: rgba(30, 41, 59, 0.6);
 }
+
+/* ── Phone and tablet shell ─────────────────────────────────────────────── */
+.app-shell {
+  --app-bar: 0px;
+  --tab-bar: 0px;
+  --upload-bar: 0px;
+}
+
+.app-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding-top: env(safe-area-inset-top);
+  background: white;
+  border-bottom: 1px solid rgb(226 232 240 / 0.7);
+}
+
+:host-context(.dark) .app-bar {
+  background: rgb(2 6 23);
+  border-bottom-color: rgb(30 41 59 / 0.8);
+}
+
+.page {
+  min-height: calc(100dvh - var(--app-bar));
+}
+
+.tab-dock {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 35;
+}
+
+.tab-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 0 max(0.5rem, env(safe-area-inset-left)) env(safe-area-inset-bottom);
+  background: white;
+  border-top: 1px solid rgb(226 232 240);
+}
+
+:host-context(.dark) .tab-bar {
+  background: rgb(2 6 23);
+  border-top-color: rgb(30 41 59);
+}
+
+.tab {
+  display: flex;
+  height: 3.75rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  color: rgb(100 116 139);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.tab-icon {
+  display: grid;
+  width: 3.75rem;
+  height: 1.875rem;
+  place-items: center;
+  border-radius: 1rem;
+}
+
+.tab-icon svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.tab:active .tab-icon {
+  background: rgb(15 23 42 / 0.06);
+}
+
+.tab.is-active {
+  color: rgb(4 120 87);
+}
+
+.tab.is-active .tab-icon {
+  background: rgb(16 185 129 / 0.15);
+}
+
+:host-context(.dark) .tab {
+  color: rgb(148 163 184);
+}
+
+:host-context(.dark) .tab.is-active {
+  color: rgb(110 231 183);
+}
+
+.keyboard-open .tab-dock {
+  display: none;
+}
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(15 23 42 / 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.drawer-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 50;
+  display: flex;
+  width: min(20rem, 84vw);
+  flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 1rem) 0.75rem calc(env(safe-area-inset-bottom) + 1rem);
+  background: white;
+  visibility: hidden;
+  transform: translateX(-100%);
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 240ms;
+  will-change: transform;
+}
+
+.drawer.is-open {
+  visibility: visible;
+  transform: none;
+  box-shadow: 0 0 40px rgb(15 23 42 / 0.25);
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s;
+}
+
+:host-context(.dark) .drawer {
+  background: rgb(15 23 42);
+}
+
+.drawer-item {
+  display: flex;
+  width: 100%;
+  min-height: 3.25rem;
+  align-items: center;
+  gap: 0.875rem;
+  border-radius: 0.875rem;
+  padding: 0 0.625rem;
+  color: rgb(15 23 42);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.drawer-item:active {
+  background: rgb(15 23 42 / 0.06);
+}
+
+.drawer-icon {
+  display: grid;
+  width: 2.125rem;
+  height: 2.125rem;
+  place-items: center;
+  border-radius: 0.625rem;
+  background: rgb(241 245 249);
+  color: rgb(71 85 105);
+}
+
+.drawer-icon svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.drawer-item.is-danger {
+  color: rgb(225 29 72);
+}
+
+.drawer-item.is-danger .drawer-icon {
+  background: rgb(255 228 230);
+  color: rgb(225 29 72);
+}
+
+:host-context(.dark) .drawer-item {
+  color: rgb(241 245 249);
+}
+
+:host-context(.dark) .drawer-icon {
+  background: rgb(30 41 59);
+  color: rgb(148 163 184);
+}
+
+:host-context(.dark) .drawer-item.is-danger {
+  color: rgb(253 164 175);
+}
+
+:host-context(.dark) .drawer-item.is-danger .drawer-icon {
+  background: rgb(136 19 55 / 0.35);
+  color: rgb(253 164 175);
+}
+
+@media (max-width: 1023.98px) {
+  .app-shell {
+    --app-bar: calc(3.5rem + 1px + env(safe-area-inset-top));
+    --tab-bar: calc(3.75rem + 1px + env(safe-area-inset-bottom));
+  }
+
+  .app-shell.has-upload {
+    --upload-bar: 4.5rem;
+  }
+
+  .page {
+    padding-bottom: calc(var(--tab-bar) + var(--upload-bar));
+  }
+
+  .app-shell.keyboard-open {
+    --tab-bar: 0px;
+  }
+}

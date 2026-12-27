@@ -98,6 +98,8 @@ export class ThemeService implements OnDestroy {
       return;
     }
     const htmlElement = document.documentElement;
+    // The phone's status bar matches the page instead of sitting on it as a green strip.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#020617' : '#ffffff');
     if (isDark) {
       htmlElement.classList.add('dark');
       htmlElement.setAttribute('data-theme', 'dark');

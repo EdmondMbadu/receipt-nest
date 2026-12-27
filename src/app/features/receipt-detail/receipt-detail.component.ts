@@ -12,6 +12,8 @@ import { ReceiptService } from '../../services/receipt.service';
 import { ThemeService } from '../../services/theme.service';
 import { Receipt, ReceiptStatus, receiptScanPath } from '../../models/receipt.model';
 import { DEFAULT_CATEGORIES, Category } from '../../models/category.model';
+import { readablePhoto } from '../../utils/fit-photo';
+import { injectGoBack } from '../../utils/page-motion';
 
 @Component({
   selector: 'app-receipt-detail',
@@ -28,6 +30,7 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
   private readonly sanitizer = inject(DomSanitizer);
 
   readonly tour = inject(ReceiptTourService);
+  readonly goBack = injectGoBack('/app');
   readonly isDarkMode = this.theme.isDarkMode;
   readonly categories = DEFAULT_CATEGORIES;
 
@@ -35,6 +38,7 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
   readonly receipt = signal<Receipt | null>(null);
   readonly isLoading = signal(true);
   readonly isSaving = signal(false);
+  readonly justSaved = signal(false);
   readonly error = signal<string | null>(null);
   readonly imageUrl = signal<string | null>(null);
   readonly scanUrl = signal<string | null>(null);
@@ -78,6 +82,7 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
 
   private receiptId: string = '';
   private loadVersion = 0;
+  private savedTimer: ReturnType<typeof setTimeout> | undefined;
   private stopWatchingEmail: (() => void) | null = null;
   private stopWatchingPhoto: (() => void) | null = null;
 
@@ -90,6 +95,9 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.loadVersion++;
+    clearTimeout(this.savedTimer);
+    const heic = this.heicPreviewUrl();
+    if (heic?.startsWith('blob:')) URL.revokeObjectURL(heic);
     this.stopWatchingEmail?.();
     this.stopWatchingPhoto?.();
   }
@@ -102,11 +110,19 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
     this.stopWatchingPhoto = null;
     this.scanUrl.set(null);
     this.showScan.set(false);
-    this.isLoading.set(true);
+    // The list already holds this receipt, so its details can be on screen at once.
+    const known = this.receipt()?.id === this.receiptId ? this.receipt() : this.receiptService.findReceipt?.(this.receiptId) ?? null;
+    if (known) {
+      this.receipt.set(known);
+      this.initEditForm(known);
+    }
+    this.isLoading.set(!known);
     this.error.set(null);
 
     try {
-      const receipt = await this.receiptService.getReceipt(this.receiptId);
+      const latest = this.receiptService.getReceipt(this.receiptId);
+      const previewReady = known ? this.loadPreview(known, version) : null;
+      const receipt = await latest;
       if (version !== this.loadVersion) return;
       if (!receipt) {
         this.error.set('Receipt not found');
@@ -118,31 +134,12 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
       this.sourceBundleError.set(false);
       void this.loadSourceBundle(receipt);
       this.tour.receiptLoaded(receipt.id, receipt.status);
-      this.initEditForm(receipt);
-      this.imageUrl.set(null);
-      this.safeImageUrl.set(null);
-      this.htmlPreviewUrl.set(null);
-      this.safeHtmlPreviewUrl.set(null);
-      this.heicPreviewUrl.set(null);
-      await this.loadScan(receipt);
+      this.initEditForm(receipt, known ?? undefined);
+      this.isLoading.set(false);
+      await previewReady;
       if (version !== this.loadVersion) return;
-
-      // Load image URL
-      if (receipt.file?.storagePath) {
-        try {
-          const url = await this.receiptService.getReceiptFileUrl(receipt.file.storagePath);
-          if (version !== this.loadVersion) return;
-          this.imageUrl.set(url);
-          // Create sanitized URL for iframe (PDF viewing)
-          this.safeImageUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
-
-          // If it's a HEIC file, convert it for preview
-          if (this.isHeic() && !this.showScan()) {
-            await this.convertHeicForPreview(url);
-          }
-        } catch (e) {
-          console.warn('Could not load receipt image:', e);
-        }
+      if (!known || known.file?.storagePath !== receipt.file?.storagePath || receiptScanPath(known) !== receiptScanPath(receipt)) {
+        await this.loadPreview(receipt, version);
       }
 
       if (version !== this.loadVersion) return;
@@ -164,9 +161,34 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
         this.watchPhoto(receipt);
       }
     } catch (e: any) {
-      if (version === this.loadVersion) this.error.set(e.message || 'Failed to load receipt');
+      // Without a connection, the copy from the list is still worth showing.
+      if (version === this.loadVersion && !known) this.error.set(e.message || 'Failed to load receipt');
     } finally {
       if (version === this.loadVersion) this.isLoading.set(false);
+    }
+  }
+
+  /** The scan and the original load side by side; whichever is needed appears first. */
+  private async loadPreview(receipt: Receipt, version: number): Promise<void> {
+    this.imageUrl.set(null);
+    this.safeImageUrl.set(null);
+    this.htmlPreviewUrl.set(null);
+    this.safeHtmlPreviewUrl.set(null);
+    this.heicPreviewUrl.set(null);
+    const scan = this.loadScan(receipt);
+    if (!receipt.file?.storagePath) return scan;
+    try {
+      const url = await this.receiptService.getReceiptFileUrl(receipt.file.storagePath);
+      if (receiptScanPath(receipt)) await scan;
+      if (version !== this.loadVersion) return;
+      this.imageUrl.set(url);
+      // Create sanitized URL for iframe (PDF viewing)
+      this.safeImageUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
+
+      // If it's a HEIC file, convert it for preview
+      if (this.isHeic() && !this.showScan()) await this.convertHeicForPreview(url);
+    } catch (e) {
+      console.warn('Could not load receipt image:', e);
     }
   }
 
@@ -312,8 +334,13 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
 
       await this.receiptService.updateReceipt(this.receiptId, updateData);
 
-      // Reload to get updated data
-      await this.loadReceipt();
+      // The form already shows these values, so there is nothing to reload.
+      const saved = { ...this.receipt()!, ...updateData };
+      this.receipt.set(saved);
+      this.initEditForm(saved);
+      this.justSaved.set(true);
+      clearTimeout(this.savedTimer);
+      this.savedTimer = setTimeout(() => this.justSaved.set(false), 2500);
     } catch (e: any) {
       this.error.set(e.message || 'Failed to save changes');
     } finally {
@@ -383,6 +410,15 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
       // Fallback: open in new tab
       window.open(url, '_blank');
     }
+  }
+
+  /** A person asked again, so a remembered failure gets one fresh attempt. */
+  tryAgain(): void {
+    const receipt = this.receipt();
+    for (const path of [receipt?.file?.storagePath, receipt && receiptScanPath(receipt)]) {
+      if (path) this.receiptService.retryFile(path);
+    }
+    void this.loadReceipt();
   }
 
   toggleTheme(): void {
@@ -460,42 +496,20 @@ export class ReceiptDetailComponent implements OnInit, OnDestroy {
   // Convert HEIC to JPEG for preview using heic2any
   private async convertHeicForPreview(url: string): Promise<void> {
     try {
-      console.log('Starting HEIC conversion, fetching from Firebase Storage...');
-
       // Use XMLHttpRequest with CORS mode to fetch the file
       // This works better with Firebase Storage signed URLs than fetch()
       const heicBlob = await this.fetchBlobWithXHR(url);
-      console.log('Fetched blob, type:', heicBlob.type, 'size:', heicBlob.size);
 
       // Check if the blob is actually a HEIC file
       // Sometimes the backend might have already converted it
       if (heicBlob.type === 'image/jpeg' || heicBlob.type === 'image/jpg') {
-        console.log('File is already JPEG, using directly');
         const jpegUrl = URL.createObjectURL(heicBlob);
         this.heicPreviewUrl.set(jpegUrl);
         return;
       }
 
-      // Dynamically import heic2any
-      console.log('Importing heic2any...');
-      const heic2any = (await import('heic2any')).default;
-
-      // Convert HEIC to JPEG blob
-      console.log('Converting HEIC to JPEG...');
-      const convertedBlob = await heic2any({
-        blob: heicBlob,
-        toType: 'image/jpeg',
-        quality: 0.9
-      });
-
-      // Handle both single blob and array of blobs
-      const blob = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
-      console.log('Conversion successful, blob size:', blob.size);
-
-      // Create object URL for the converted image
-      const jpegUrl = URL.createObjectURL(blob);
-      this.heicPreviewUrl.set(jpegUrl);
-      console.log('HEIC preview URL set successfully');
+      const readable = await readablePhoto(new File([heicBlob], 'receipt.heic', { type: 'image/heic' }), () => false);
+      if (readable) this.heicPreviewUrl.set(URL.createObjectURL(readable));
     } catch (error) {
       console.error('Failed to convert HEIC for preview:', error);
       // If conversion fails, just use the original URL as a fallback

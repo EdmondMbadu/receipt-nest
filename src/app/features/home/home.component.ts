@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal, effect } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal, effect, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -7,7 +7,8 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { AuthService } from '../../services/auth.service';
 import { ThemeService } from '../../services/theme.service';
 import { ReceiptService } from '../../services/receipt.service';
-import { PdfThumbnailService } from '../../services/pdf-thumbnail.service';
+import { HomeViewService } from '../../services/home-view.service';
+import { ViewportService } from '../../services/viewport.service';
 import { ShareService } from '../../services/share.service';
 import { GettingStartedService } from '../../services/getting-started.service';
 import { ReceiptTourService } from '../../services/receipt-tour.service';
@@ -15,7 +16,9 @@ import { OnboardingComponent } from '../../components/onboarding/onboarding.comp
 import { takeFirstReceiptEntry } from '../../utils/first-receipt-entry';
 import { shouldIntroduceGuide, canResumeGuide, trackReceiptDownload } from '../../utils/getting-started';
 import { UploadComponent } from '../../components/upload/upload.component';
-import { Receipt, ReceiptStatus, receiptPreviewPath } from '../../models/receipt.model';
+import { ReceiptThumbComponent } from '../../components/receipt-thumb/receipt-thumb.component';
+import { ReceiptRowComponent } from '../../components/receipt-row/receipt-row.component';
+import { Receipt, ReceiptStatus } from '../../models/receipt.model';
 import { DEFAULT_CATEGORIES, getCategoryById, Category } from '../../models/category.model';
 import { app } from '../../../../environments/environments';
 import { getEffectiveSubscriptionPlan } from '../../utils/subscription.utils';
@@ -26,6 +29,7 @@ interface MonthGroup {
   month: number;
   label: string;
   receipts: Receipt[];
+  total: number;
 }
 
 type GraphViewMode = 'daily' | 'histogram' | 'pie';
@@ -96,7 +100,7 @@ interface CategoryPieSlice {
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, UploadComponent, OnboardingComponent],
+  imports: [CommonModule, FormsModule, RouterLink, UploadComponent, OnboardingComponent, ReceiptThumbComponent, ReceiptRowComponent],
   templateUrl: './home.component.html',
   styleUrl: './home.component.css'
 })
@@ -107,7 +111,8 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly theme = inject(ThemeService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly receiptService = inject(ReceiptService);
-  private readonly pdfThumbnailService = inject(PdfThumbnailService);
+  readonly view = inject(HomeViewService);
+  readonly phone = inject(ViewportService).phone;
   private readonly shareService = inject(ShareService);
   private readonly functions = getFunctions(app);
 
@@ -206,10 +211,9 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
   readonly Math = Math;
 
   // Gallery view state
-  readonly visibleMonthCount = signal(2); // Start with 2 months
-  readonly imageUrls = signal<Record<string, string>>({}); // Cache for image URLs
-  readonly loadingImages = signal<Set<string>>(new Set());
-  readonly isLoadingMore = signal(false);
+  readonly visibleMonthCount = this.view.visibleMonthCount;
+  /** Phones list receipts like the native app, with the photo grid one tap away. */
+  readonly showReceiptList = computed(() => this.phone() && this.view.phoneLayout() === 'list');
   readonly hasMoreMonths = computed(() => {
     return this.visibleMonthCount() < this.receiptsGroupedByMonth().length;
   });
@@ -934,40 +938,44 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   // Group all receipts by month for gallery view
-  readonly receiptsGroupedByMonth = computed(() => {
-    const receipts = this.receipts();
+  readonly receiptsGroupedByMonth = computed(() => this.groupByMonth(this.receipts()));
+
+  private groupByMonth(receipts: Receipt[]): MonthGroup[] {
     const groups: Map<string, MonthGroup> = new Map();
 
     for (const receipt of receipts) {
-      const date = this.resolveReceiptDate(receipt);
-      if (!date) {
-        continue;
-      }
-
+      // A photo that is still being saved has no date yet. Keep it at the top of today's month.
+      const date = this.resolveReceiptDate(receipt) ?? new Date();
       const year = date.getFullYear();
       const month = date.getMonth();
-
       const key = `${year}-${month}`;
-      if (!groups.has(key)) {
-        const label = new Date(year, month, 1).toLocaleDateString('en-US', {
-          month: 'long',
-          year: 'numeric'
-        });
-        groups.set(key, { year, month, label, receipts: [] });
+      let group = groups.get(key);
+      if (!group) {
+        const label = new Date(year, month, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        groups.set(key, group = { year, month, label, receipts: [], total: 0 });
       }
-      groups.get(key)!.receipts.push(receipt);
+      group.receipts.push(receipt);
+      group.total += this.receiptService.getEffectiveAmount(receipt) ?? 0;
+    }
+
+    if (this.phone()) {
+      // Rows show their date, so they read in date order. New uploads stay on top.
+      const order = (receipt: Receipt) => ['uploaded', 'processing'].includes(receipt.status)
+        ? Infinity : this.resolveReceiptDate(receipt)?.getTime() ?? Infinity;
+      for (const group of groups.values()) {
+        group.receipts.sort((a, b) => { const x = order(a), y = order(b); return x === y ? 0 : y > x ? 1 : -1; });
+      }
     }
 
     // Sort groups by date (newest first)
-    return Array.from(groups.values()).sort((a, b) => {
-      if (a.year !== b.year) return b.year - a.year;
-      return b.month - a.month;
-    });
-  });
+    return Array.from(groups.values()).sort((a, b) => b.year - a.year || b.month - a.month);
+  }
 
   // Get visible month groups based on infinite scroll
   // Prioritizes the selected month to appear first
   readonly visibleMonthGroups = computed(() => {
+    // Phones search the list in place. Larger screens use the menu under the search box.
+    if (this.phone() && this.searchQuery().trim()) return this.groupByMonth(this.filteredReceipts());
     const allGroups = this.receiptsGroupedByMonth();
     const selectedMonth = this.receiptService.selectedMonth();
     const selectedYear = this.receiptService.selectedYear();
@@ -1034,16 +1042,6 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
       .slice(0, 5); // Top 5 categories
   });
 
-  // Effect to load image URLs when receipts or visible months change
-  private receiptsEffect = effect(() => {
-    // React to changes in visible month groups (which depends on receipts)
-    const visibleGroups = this.visibleMonthGroups();
-    if (visibleGroups.length > 0) {
-      // Load image URLs for visible receipts
-      this.loadVisibleImageUrls();
-    }
-  });
-
   private shareProfileEffect = effect(() => {
     const profile = this.user();
     if (!profile) {
@@ -1079,7 +1077,6 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   ngOnDestroy(): void {
-    this.receiptService.unsubscribeFromReceipts();
     this.addReceiptObserver?.disconnect();
   }
 
@@ -1098,115 +1095,19 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
     this.addReceiptObserver.observe(target);
   }
 
-  // Load image URLs for visible month groups
-  async loadVisibleImageUrls(): Promise<void> {
-    const visibleReceipts = this.visibleMonthGroups().flatMap(g => g.receipts);
-    for (const receipt of visibleReceipts) {
-      if (receipt.file?.storagePath && !this.imageUrls()[receiptPreviewPath(receipt)]) {
-        this.loadImageUrl(receipt);
-      }
-    }
-  }
-
-  // Load a single image URL (handles both images and PDFs)
-  async loadImageUrl(receipt: Receipt): Promise<void> {
-    const storagePath = receiptPreviewPath(receipt);
-
-    if (!storagePath) return;
-
-    // Skip if already loaded or loading
-    if (this.imageUrls()[storagePath] || this.loadingImages().has(storagePath)) {
-      return;
-    }
-
-    // Mark as loading
-    this.loadingImages.update(set => {
-      const newSet = new Set(set);
-      newSet.add(storagePath);
-      return newSet;
-    });
-
-    try {
-      const url = await this.receiptService.getReceiptPreviewUrl(receipt);
-
-      // Check if it's a PDF - if so, generate a thumbnail
-      if (this.isPdf(receipt)) {
-        try {
-          const thumbnailUrl = await this.pdfThumbnailService.generateThumbnail(url, 0.8);
-          this.imageUrls.update(urls => ({
-            ...urls,
-            [storagePath]: thumbnailUrl
-          }));
-        } catch (pdfError) {
-          console.error('Failed to generate PDF thumbnail:', pdfError);
-          // Store the original URL as fallback (will show PDF icon)
-          this.imageUrls.update(urls => ({
-            ...urls,
-            [storagePath]: url
-          }));
-        }
-      } else {
-        // Regular image - just store the URL
-        this.imageUrls.update(urls => ({
-          ...urls,
-          [storagePath]: url
-        }));
-      }
-    } catch (error) {
-      console.error('Failed to load image URL:', error);
-    } finally {
-      this.loadingImages.update(set => {
-        const newSet = new Set(set);
-        newSet.delete(storagePath);
-        return newSet;
-      });
-    }
-  }
-
-  // Handle scroll for infinite loading
-  @HostListener('window:scroll')
-  onScroll(): void {
-    if (this.isLoadingMore() || !this.hasMoreMonths()) {
-      return;
-    }
-
-    const scrollPosition = window.innerHeight + window.scrollY;
-    const documentHeight = document.documentElement.scrollHeight;
-    const threshold = 300; // Load more when 300px from bottom
-
-    if (scrollPosition >= documentHeight - threshold) {
-      this.loadMoreMonths();
-    }
-  }
-
-  // Load more months
-  async loadMoreMonths(): Promise<void> {
-    if (this.isLoadingMore() || !this.hasMoreMonths()) {
-      return;
-    }
-
-    this.isLoadingMore.set(true);
-
-    // Simulate a small delay for smooth UX
-    await new Promise(resolve => setTimeout(resolve, 200));
-
-    this.visibleMonthCount.update(count => count + 2);
-
-    // Load image URLs for newly visible receipts
-    await this.loadVisibleImageUrls();
-
-    this.isLoadingMore.set(false);
-  }
-
-  // Get image URL for a receipt
-  getImageUrl(receipt: Receipt): string | null {
-    return this.imageUrls()[receiptPreviewPath(receipt)] || null;
-  }
-
-  // Check if image is loading
-  isImageLoading(receipt: Receipt): boolean {
-    return this.loadingImages().has(receiptPreviewPath(receipt));
-  }
+  // Show older months as the end of the list comes into view.
+  private readonly galleryEnd = viewChild<ElementRef<HTMLElement>>('galleryEnd');
+  private readonly watchGalleryEnd = effect(onCleanup => {
+    const end = this.galleryEnd()?.nativeElement;
+    if (!end || !this.hasMoreMonths() || typeof IntersectionObserver === 'undefined') return;
+    // Reading the count restarts the watch, so a month too short to fill the screen loads the next.
+    this.visibleMonthCount();
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) this.visibleMonthCount.update(count => count + 2);
+    }, { rootMargin: '800px' });
+    observer.observe(end);
+    onCleanup(() => observer.disconnect());
+  });
 
   // Check if file is a PDF
   isPdf(receipt: Receipt): boolean {
@@ -1864,6 +1765,34 @@ export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
 
   setHoveredTimeRangePoint(point: TimeRangeChartPoint): void {
     this.hoveredDay.set(point);
+  }
+
+  /** Slide a finger, or move the mouse, along the chart to read each day. */
+  scrubChart(event: PointerEvent): void {
+    if (event.pointerType !== 'mouse' && event.type === 'pointermove' && !event.pressure) return;
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const position = Math.min(.9999, Math.max(0, (event.clientX - box.left) / box.width));
+    if (this.spendingTimeRange() === '1m') {
+      const days = this.dailySpendingData();
+      const day = days[Math.floor(position * days.length)];
+      if (day && this.hoveredDay()?.day !== day.day) this.setHoveredMonthDay(day);
+    } else {
+      const points = this.timeRangeChartPath().chartPoints;
+      const point = points[Math.floor(position * points.length)];
+      if (point && this.hoveredDay()?.date.getTime() !== point.date.getTime()) this.setHoveredTimeRangePoint(point);
+    }
+  }
+
+  endScrub(event: PointerEvent): void {
+    if (event.pointerType === 'mouse' && event.type !== 'pointerleave') return;
+    this.hoveredDay.set(null);
+  }
+
+  selectScrubbedDay(event: MouseEvent): void {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const days = this.dailySpendingData();
+    const day = days[Math.min(days.length - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * days.length)))];
+    if (day) this.onDayClick(day, event);
   }
 
   getHistogramBarHeight(amount: number): number {

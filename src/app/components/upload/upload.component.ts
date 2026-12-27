@@ -1,6 +1,7 @@
 import {
   Component,
   EventEmitter,
+  Injector,
   Input,
   Output,
   inject,
@@ -9,7 +10,6 @@ import {
   ViewChild,
   ElementRef,
   effect,
-  AfterViewInit,
   OnDestroy
 } from '@angular/core';
 import { detectCameraFrame, scanPreview } from './receipt-scan-preview';
@@ -19,19 +19,34 @@ import { AppConfigService } from '../../services/app-config.service';
 import { ReceiptService, UploadProgress, MAX_FILE_SIZE } from '../../services/receipt.service';
 import { UploadGuideStage } from '../../services/receipt-tour.service';
 import { Receipt } from '../../models/receipt.model';
+import { ReceiptUploadsService } from '../../services/receipt-uploads.service';
+import { ViewportService } from '../../services/viewport.service';
+import { fitPhoto, readablePhoto } from '../../utils/fit-photo';
+import { receiptMimeType } from '../../utils/receipt-file-type';
+import { SwipeDismissDirective } from '../../utils/swipe-dismiss.directive';
 
 @Component({
   selector: 'app-upload',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, SwipeDismissDirective],
   templateUrl: './upload.component.html',
   styleUrl: './upload.component.css'
 })
-export class UploadComponent implements AfterViewInit, OnDestroy {
+export class UploadComponent implements OnDestroy {
   private readonly appConfig = inject(AppConfigService);
   private readonly receiptService = inject(ReceiptService);
+  private readonly injector = inject(Injector);
+  readonly phone = inject(ViewportService).phone;
+  /**
+   * Phones and tablets use their own camera, like the native app: full
+   * resolution, autofocus and flash, with no permission prompt and no live video
+   * held in memory. Computers keep the webcam scanner.
+   */
+  readonly nativeCamera = typeof window !== 'undefined' &&
+    !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
 
-  @Input() autoOpenScannerOnTouch = true;
+  /** Close straight away and let the bar above the tabs follow the upload. */
+  @Input() inBackground = false;
   @Input() guiding = false;
   @Output() guideStageChange = new EventEmitter<UploadGuideStage>();
   @Output() uploadComplete = new EventEmitter<Receipt>();
@@ -56,6 +71,7 @@ export class UploadComponent implements AfterViewInit, OnDestroy {
   readonly showCamera = signal(false);
   readonly scanMode = signal(true);
   readonly isProcessingScan = signal(false);
+  readonly isPreparing = signal(false);
   readonly isScannedFile = computed(() => !!this.scanUrl());
   readonly autoCaptureStatus = signal<'searching' | 'detected' | 'capturing' | 'unavailable'>('searching');
   readonly autoCaptureProgress = signal(0);
@@ -63,7 +79,6 @@ export class UploadComponent implements AfterViewInit, OnDestroy {
   private previewJob?: AbortController;
   private selection = 0;
   private videoStream: MediaStream | null = null;
-  private autoScannerTriggered = false;
   private autoCaptureTimer: ReturnType<typeof setInterval> | null = null;
   private autoCaptureTriggered = false;
   private stableDetections = 0;
@@ -83,14 +98,6 @@ export class UploadComponent implements AfterViewInit, OnDestroy {
         setTimeout(() => this.initializeCamera(), 100);
       }
     });
-  }
-
-  ngAfterViewInit(): void {
-    // On touch devices, start in scanner flow so users can capture directly.
-    if (this.autoOpenScannerOnTouch && this.isTouchDevice() && !this.autoScannerTriggered) {
-      this.autoScannerTriggered = true;
-      setTimeout(() => this.openScanner(), 50);
-    }
   }
 
   ngOnDestroy(): void {
@@ -133,10 +140,20 @@ export class UploadComponent implements AfterViewInit, OnDestroy {
     this.fitPage.set(false);
     this.showOriginal.set(false);
     this.isProcessingScan.set(false);
+    this.isPreparing.set(false);
   }
 
   private async handleFile(file: File): Promise<void> {
     if (this.isUploading()) return;
+    this.releasePreview();
+    this.errorMessage.set(null);
+    if (file.size >= MAX_FILE_SIZE && file.type.startsWith('image/')) {
+      const picked = this.selection;
+      this.isPreparing.set(true);
+      file = await fitPhoto(file, MAX_FILE_SIZE);
+      if (picked !== this.selection) return;
+      this.isPreparing.set(false);
+    }
     const validation = this.receiptService.validateFile(file);
     if (!validation.valid) {
       this.errorMessage.set(validation.error || 'Invalid file');
@@ -145,21 +162,18 @@ export class UploadComponent implements AfterViewInit, OnDestroy {
 
     // The original can be submitted as soon as it's selected, even while
     // decoding HEIC or waiting for the local preview worker.
-    this.releasePreview();
-    this.errorMessage.set(null);
     this.selectedFile.set(file);
     const selection = this.selection;
     const heic = this.isHeicFile();
-    if (!heic && !file.type.startsWith('image/')) return;
+    if (!heic && !receiptMimeType(file).startsWith('image/')) return;
     const job = this.previewJob = new AbortController();
     this.isProcessingScan.set(this.scanMode());
     try {
       let photo: Blob = file;
       if (heic) {
-        const heic2any = (await import('heic2any')).default;
-        if (job.signal.aborted) return;
-        const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
-        photo = Array.isArray(converted) ? converted[0] : converted;
+        const readable = await readablePhoto(file, () => job.signal.aborted);
+        if (!readable) return;
+        photo = readable;
       }
       if (job.signal.aborted) return;
       this.originalUrl.set(URL.createObjectURL(photo));
@@ -194,6 +208,13 @@ export class UploadComponent implements AfterViewInit, OnDestroy {
   async upload(): Promise<void> {
     const file = this.selectedFile();
     if (!file || this.isUploading()) return;
+
+    if (this.inBackground) {
+      this.injector.get(ReceiptUploadsService).start(file, this.scanMode());
+      this.reset();
+      this.close.emit();
+      return;
+    }
 
     this.uploadProgress.set(null);
     this.isUploading.set(true);
@@ -456,15 +477,5 @@ export class UploadComponent implements AfterViewInit, OnDestroy {
       this.stopAutoCaptureDetection();
       this.capturePhoto(video);
     }
-  }
-
-  private isTouchDevice(): boolean {
-    if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-      return false;
-    }
-
-    const hasTouch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
-    const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    return hasTouch || coarsePointer;
   }
 }

@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
@@ -19,7 +19,7 @@ interface PeriodOption {
   imports: [CommonModule, RouterLink],
   template: `
     <div class="min-h-screen bg-white dark:bg-slate-950">
-      <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
+      <div class="fixed inset-0 -z-10 hidden overflow-hidden pointer-events-none lg:block">
         <div class="absolute -top-24 left-8 h-96 w-96 rounded-full bg-emerald-400/10 blur-[120px] dark:bg-emerald-500/15"></div>
         <div class="absolute bottom-0 right-0 h-96 w-96 rounded-full bg-cyan-300/10 blur-[130px] dark:bg-cyan-500/10"></div>
       </div>
@@ -207,7 +207,7 @@ interface PeriodOption {
   `,
   styles: [`:host { display: block; }`]
 })
-export class CategoryDetailComponent implements OnInit, OnDestroy {
+export class CategoryDetailComponent implements OnInit {
   private pdfLibPromise: Promise<typeof import('pdf-lib')> | null = null;
   private readonly route = inject(ActivatedRoute);
   private readonly receiptService = inject(ReceiptService);
@@ -329,10 +329,6 @@ export class CategoryDetailComponent implements OnInit, OnDestroy {
     if (id) {
       this.categoryId.set(id);
     }
-  }
-
-  ngOnDestroy(): void {
-    this.receiptService.unsubscribeFromReceipts();
   }
 
   setTimeRange(range: TimeRange): void {

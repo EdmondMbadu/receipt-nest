@@ -77,6 +77,7 @@ export const routes: Routes = [
   {
     path: 'app/receipt/:id',
     title: 'Receipt Details',
+    data: { preload: true },
     canActivate: [lazyAuthGuard],
     loadComponent: () => import('./features/receipt-detail/receipt-detail.component').then((m) => m.ReceiptDetailComponent)
   },
@@ -113,6 +114,7 @@ export const routes: Routes = [
       {
         path: 'insights',
         title: 'Insights',
+        data: { preload: true },
         loadComponent: () => import('./features/ai-insights/ai-insights.component').then((m) => m.AiInsightsComponent)
       },
       {
@@ -128,15 +130,16 @@ export const routes: Routes = [
       {
         path: 'folders',
         title: 'Folders',
+        data: { preload: true },
         loadComponent: () => import('./features/folders/folders.component').then((m) => m.FoldersComponent)
       }
     ]
   },
   {
+    // The dashboard lives inside the app shell, with its navigation.
     path: 'home',
-    title: 'Home',
-    canActivate: [lazyAuthGuard],
-    loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent)
+    pathMatch: 'full',
+    redirectTo: 'app'
   },
   {
     path: 'login',

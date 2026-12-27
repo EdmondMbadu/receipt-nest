@@ -64,3 +64,50 @@
 :host-context(.dark) .pie-slice {
   stroke: rgba(15, 23, 42, 0.72);
 }
+
+/* Clear of the tab bar, whatever the phone's own bottom inset is. */
+.fab {
+  bottom: calc(var(--tab-bar, 0px) + var(--upload-bar, 0px) + 1rem);
+  transition: bottom 200ms ease, scale 150ms ease;
+}
+
+.receipt-list app-receipt-row + app-receipt-row {
+  border-radius: 0;
+  border-top: 1px solid rgb(226 232 240 / 0.7);
+}
+
+:host-context(.dark) .receipt-list app-receipt-row + app-receipt-row {
+  border-top-color: rgb(30 41 59);
+}
+
+/* Month titles stay in view on large screens. On a phone they scroll with the list. */
+@media (min-width: 640px) {
+  .month-header {
+    position: sticky;
+    top: var(--app-bar, 0px);
+    background: linear-gradient(to bottom, white, rgb(255 255 255 / 0.95), transparent);
+  }
+
+  :host-context(.dark) .month-header {
+    background: linear-gradient(to bottom, rgb(2 6 23), rgb(2 6 23 / 0.95), transparent);
+  }
+}
+
+.loading-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.loading-page > div {
+  background: rgb(241 245 249);
+  animation: wait 1.2s ease-in-out infinite alternate;
+}
+
+:host-context(.dark) .loading-page > div {
+  background: rgb(15 23 42);
+}
+
+@keyframes wait {
+  from { opacity: 0.5; }
+  to { opacity: 1; }
+}
