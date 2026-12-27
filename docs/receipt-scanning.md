@@ -20,12 +20,15 @@ The main limit is the information present in the photo. Glare, motion blur, fade
 - On mobile, a known free profile starts the quota and identity checks together. The fresh plan and existing receipt checks still determine whether an upload can proceed. The website uses the Firestore snapshot ID, saving a second write after creating the receipt.
 - The browser and Cloud Functions share the pixel processing in `functions/src/receipt-scan-core.ts`. Server decoding respects image orientation. The native app has its own port of the earlier algorithm, so its local preview looks different from the saved scan until it is updated.
 - **Finding the paper.** Exposure is evened out first, so one set of rules covers dim rooms and warm bulbs. The detector tries several brightness levels, joins pieces of one sheet that bold headings or colored lines have separated, and follows each side with a gentle curve. It declines competing sheets and screenshots.
-- **Flattening.** The page is unrolled between its curved sides. Printed lines should be level, so the renderer compares rows of ink across the page and removes the remaining waves. Pages with little print are left as they are.
+- **Flattening.** The page is unrolled between its curved sides. Printed lines should be level, so the renderer compares rows of ink across the page. A first pass removes broad curves and a second one levels the small bumps of crumpled paper. Codes and logos do not guide it. Pages with little print are left as they are.
 - **Cleaning.** Darkness is measured against the bare paper around it, which removes shadows, creases and color casts. Each area is then scaled by the strength of its own print, so faded lettering, pencil and pen come out as black as the rest. Print is enlarged to at least 1,080 pixels across for smooth edges, up to 1,500 for large photos.
-- **Removing marks.** Specks are judged against the size of the lettering. Folds must be thin, straight and much paler than the print around them. When in doubt a mark stays: a stray speck is harmless, while a lost decimal point or signature is not. `functions/test/receipt-scan.test.cjs` covers faint print, pen strokes, small stops and content beyond a colored line. Keep those cases passing.
+- **Print on the back.** Many stores advertise on the back of the paper, which shows through as a pale mirror image. It is recognized by being pale, larger and softer than the print on the front, and by running down the page. A single pale mark, such as a stamp, is never treated as the back. Pencil, pen and faded print are pale but crisp, and stay.
+- **Missing corners.** The detector records which parts of the picture are paper. Where a corner is torn or curls away, the table beyond it is cleared. A corner in shadow is kept.
+- **Barcodes.** Slight blur makes narrow bars paler than wide ones, so each is compared with the gaps beside it. Bars that have merged in the photo cannot be separated.
+- **Removing marks.** Specks are judged against the size of the lettering. Folds must be thin, straight and much paler than the print around them. When in doubt a mark stays: a stray speck is harmless, while a lost decimal point or signature is not. `functions/test/receipt-scan.test.cjs` covers faint print, pen strokes, small stops, content beyond a colored line, print from the back, torn corners, dense barcodes and crumpled paper. Keep those cases passing.
 - The output is a grayscale JPEG without the original EXIF metadata. The scanner makes no model calls.
 - `processReceipt` and `processAdminReceiptRetry` run the scan alongside the existing extraction using the same download. Validated results can be committed while the scan is saving. The worker still waits for any outstanding scan work before exiting. Extraction keeps its original input, including the existing HEIC conversion. Saved email receipts, recovered PDF pages and PDFs bypass scanning. Receipts already carrying a scan are skipped.
-- The original remains in `file`. The optional `scan` map records the storage path, pixel dimensions, byte size and version. Version 2 is the current renderer. Version 1 scans stay as they are unless their receipts are reprocessed. Each successful scan adds one image and a Firestore transaction. It does not create a second receipt or count against the receipt limit. Category and folder exports still use the originals.
+- The original remains in `file`. The optional `scan` map records the storage path, pixel dimensions, byte size and version. Version 3 is the current renderer. Earlier scans stay as they are unless their receipts are reprocessed. Each successful scan adds one image and a Firestore transaction. It does not create a second receipt or count against the receipt limit. Category and folder exports still use the originals.
 - Publication checks the receipt, source path and attempt before attaching a scan. A stale attempt removes its unused output. The retryable `cleanupReceiptScan` deletion trigger checks both the account and receipt identity before deleting the derivative.
 
 ## Website uploads on a phone
@@ -47,6 +50,17 @@ Twelve generated photos with known text covered shadows, curls, creases, dim lig
 | Prices read correctly | 112 of 153 | 152 of 153 |
 
 Further photos with a QR code, signatures in pen and pencil, handwriting, a thumb over the edge and very small faded print were checked by eye. On the same machine the new preview takes about 0.8 seconds in Chrome where the earlier one took 0.3. The photo itself still appears at once and can be uploaded without waiting.
+
+## Measurements for version 3
+
+A customer's scan of a crumpled receipt with advertising on the back showed what the first test photos had missed. Eight more were generated with print on the back, torn and curled corners, crumples, soft focus and a worn print head.
+
+| Measurement on those eight | Version 2 | Version 3 |
+|---|---:|---:|
+| Characters read correctly | 73% | 98% |
+| Prices read correctly | 44 of 56 | 55 of 56 |
+
+The twelve earlier photos score the same as before. Every QR code that can be read in a photo can also be read in its scan.
 
 ## Preview timing of version 1 on December 14, 2026
 

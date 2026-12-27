@@ -6,7 +6,9 @@
 type Point = { x: number; y: number };
 type Photo = { data: Uint8Array; width: number; height: number };
 /** `outside` marks where the page continues past the edge of the photo. */
-type Page = Photo & { outside?: Uint8Array };
+type Page = Photo & { outside?: Uint8Array; grid: Grid };
+/** Where evenly spaced points of the page lie in the photo. */
+interface Grid { cell: number; cols: number; rows: number; x: Float32Array; y: Float32Array; }
 type Size = Pick<Photo, "width" | "height">;
 
 /** The paper in a photo: its corners, and how far each side bows away from a straight line. */
@@ -15,6 +17,20 @@ export interface ReceiptOutline {
   corners: Point[];
   /** Offsets from the straight side at evenly spaced steps, for top, right, bottom and left. */
   bends: Point[][];
+  /** Which small tiles of the picture are paper, and which are colored. */
+  sheet?: Sheet;
+}
+
+/** A picture divided into tiles, starting at a point of the picture that the corners refer to. */
+interface Sheet { x: number; y: number; cols: number; rows: number; tiles: Uint8Array; }
+const PAPER = 1, COLORED = 2;
+
+/** The same outline within a part of the picture that starts at this point. */
+export function cropOutline({ corners, bends, sheet }: ReceiptOutline, x: number, y: number): ReceiptOutline {
+  return {
+    corners: corners.map(p => ({ x: p.x - x, y: p.y - y })), bends,
+    sheet: sheet && { ...sheet, x: sheet.x - x, y: sheet.y - y }
+  };
 }
 
 const TILE = 4;
@@ -50,18 +66,19 @@ function balance({ data, width, height }: Photo): Photo {
   return { data: output, width, height };
 }
 
-interface Texture { cols: number; rows: number; smooth: Uint8Array; light: Uint8Array; }
+interface Texture { cols: number; rows: number; smooth: Uint8Array; light: Uint8Array; colored: Uint8Array; }
 
 /** How much of each small tile is smooth and neutral, and how bright those parts are. */
 function measureTexture({ data, width, height }: Photo): Texture {
   const cols = Math.ceil(width / TILE), rows = Math.ceil(height / TILE);
-  const smooth = new Uint8Array(cols * rows), light = new Uint8Array(cols * rows);
+  const smooth = new Uint8Array(cols * rows), light = new Uint8Array(cols * rows), colored = new Uint8Array(cols * rows);
   const sums = new Uint32Array(cols * rows);
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const i = (y * width + x) * 3;
       const r = data[i], g = data[i + 1], b = data[i + 2];
-      if (Math.max(r, g, b) - Math.min(r, g, b) > 34) continue;
+      const tile = Math.floor(y / TILE) * cols + Math.floor(x / TILE);
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 34) { colored[tile]++; continue; }
       let min = 255, max = 0;
       for (let j = -1; j <= 1; j++) {
         const k = i + 1 + j * width * 3;
@@ -69,13 +86,12 @@ function measureTexture({ data, width, height }: Photo): Texture {
         max = Math.max(max, data[k - 3], data[k], data[k + 3]);
       }
       if (max - min >= 18) continue;
-      const tile = Math.floor(y / TILE) * cols + Math.floor(x / TILE);
       smooth[tile]++;
       sums[tile] += g;
     }
   }
   for (let i = 0; i < smooth.length; i++) light[i] = smooth[i] ? sums[i] / smooth[i] : 0;
-  return { cols, rows, smooth, light };
+  return { cols, rows, smooth, light, colored };
 }
 
 /**
@@ -557,6 +573,28 @@ function detectByPrint(photo: Photo): ReceiptOutline | null {
   return found >= 2 ? buildOutline(curves, level, photo)?.outline ?? null : null;
 }
 
+/** Everything the sheet covers, following it into soft shadows that were too dark to begin with. */
+function coveredTiles({ cols, rows, smooth, light, colored }: Texture, points: Point[]): Sheet {
+  const tiles = new Uint8Array(cols * rows), queue: number[] = [];
+  for (let i = 0; i < tiles.length; i++) if (colored[i] > TILE * TILE * .5) tiles[i] = COLORED;
+  for (const p of points) {
+    const i = Math.floor(p.y / TILE) * cols + Math.floor(p.x / TILE);
+    tiles[i] = PAPER;
+    queue.push(i);
+  }
+  for (let j = 0; j < queue.length; j++) {
+    const i = queue[j], x = i % cols;
+    if (!light[i]) continue;
+    for (const next of [x ? i - 1 : -1, x + 1 < cols ? i + 1 : -1, i - cols, i + cols]) {
+      if (next < 0 || next >= tiles.length || tiles[next] || smooth[next] < 8) continue;
+      if (Math.abs(light[next] - light[i]) > light[i] * .14) continue;
+      tiles[next] = PAPER;
+      queue.push(next);
+    }
+  }
+  return { x: 0, y: 0, cols, rows, tiles };
+}
+
 /**
  * Locate the receipt in a small, packed RGB thumbnail. Several brightness
  * levels are tried, because a white receipt on a white table, one crossed by a
@@ -564,7 +602,7 @@ function detectByPrint(photo: Photo): ReceiptOutline | null {
  */
 export function findReceipt(photo: Photo, quick = false): ReceiptOutline | null {
   const even = balance(photo), texture = measureTexture(even);
-  let best: { outline: ReceiptOutline; score: number } | null = null;
+  let best: { outline: ReceiptOutline; score: number; points: Point[] } | null = null;
   const tried = new Set<number>();
   for (const level of quick ? [120, 170] : [150, 110, 80, 60, 180, 198, 210, 220]) {
     const points = paperPatch(texture, level);
@@ -572,11 +610,12 @@ export function findReceipt(photo: Photo, quick = false): ReceiptOutline | null 
     if (!points.length || tried.has(points.length)) continue;
     tried.add(points.length);
     const found = detect(even, points, quick);
-    if (found && (!best || found.score > best.score)) best = found;
+    if (found && (!best || found.score > best.score)) best = { ...found, points };
     if (best && best.score > .8) break;
   }
-  if (best && (quick || best.score > .3)) return best.outline;
-  return (quick ? null : detectByPrint(even)) ?? best?.outline ?? null;
+  const outline = best && !quick ? { ...best.outline, sheet: coveredTiles(texture, best.points) } : best?.outline ?? null;
+  if (best && (quick || best.score > .3)) return outline;
+  return (quick ? null : detectByPrint(even)) ?? outline;
 }
 
 /** Just the corners, for the live camera guide, which waits until the whole receipt is in view. */
@@ -613,10 +652,15 @@ function pageMap({ corners: [a, b, c, d], bends }: ReceiptOutline): Map2D {
 }
 
 /** Vertical straightening of the print, as offsets in units of page width on a small grid. */
-interface Straightening { rows: number; terms: Float64Array; }
+interface Straightening {
+  /** Broad curves: a cubic across the page at each of these heights. */
+  rows: number; terms: Float64Array;
+  /** Small local bumps on top of them, at evenly spaced points. */
+  bumps?: { rows: number; cols: number; values: Float64Array };
+}
 const POWERS = 3;
 
-function lift({ rows, terms }: Straightening, u: number, y: number): number {
+function lift({ rows, terms, bumps }: Straightening, u: number, y: number): number {
   const position = clamp(y, 0, 1) * (rows - 1), i = Math.min(rows - 2, Math.floor(position)), f = position - i;
   const t = 2 * u - 1;
   let power = t, total = 0;
@@ -624,6 +668,12 @@ function lift({ rows, terms }: Straightening, u: number, y: number): number {
     const a = terms[i * POWERS + k], b = terms[(i + 1) * POWERS + k];
     total += power * (a + f * (b - a));
     power *= t;
+  }
+  if (bumps) {
+    const { cols, values } = bumps, down = clamp(y, 0, 1) * (bumps.rows - 1), across = clamp(u, 0, 1) * (cols - 1);
+    const j = Math.min(bumps.rows - 2, Math.floor(down)), k = Math.min(cols - 2, Math.floor(across)), at = j * cols + k;
+    const g = down - j, h = across - k;
+    total += (values[at] * (1 - h) + values[at + 1] * h) * (1 - g) + (values[at + cols] * (1 - h) + values[at + cols + 1] * h) * g;
   }
   return total;
 }
@@ -641,30 +691,10 @@ function straighten(page: Photo): Straightening {
   const ink = new Float32Array(data.length);
   for (let i = 0; i < ink.length; i++) ink[i] = Math.max(0, 1 - data[i] / Math.max(40, light[i]) - .06);
 
-  const strips = 13, stripWidth = width / strips;
+  const strips = 13;
   const reach = Math.max(4, Math.round(width * .022)), window = Math.round(width * .11), hop = Math.round(width * .055);
-  const profiles = Array.from({ length: strips }, () => new Float32Array(height));
   for (let pass = 0; pass < 5; pass++) {
-    // Ink per row in each column, read along the surface found so far.
-    for (let k = 0; k < strips; k++) {
-      const profile = profiles[k].fill(0);
-      const from = Math.floor(k * stripWidth), to = Math.floor((k + 1) * stripWidth);
-      for (let x = from; x < to; x += 2) {
-        for (let y = 0; y < height; y++) {
-          const source = y + lift(result, (x + .5) / width, y / height) * width;
-          const i = Math.floor(source), f = source - i;
-          if (i < 0 || i + 1 >= height) continue;
-          profile[y] += ink[i * width + x] * (1 - f) + ink[(i + 1) * width + x] * f;
-        }
-      }
-      // Lettering varies along a line. Its rhythm from row to row does not.
-      let previous = profile[0];
-      for (let y = 1; y + 1 < height; y++) {
-        const smooth = (previous + 2 * profile[y] + profile[y + 1]) / 4;
-        previous = profile[y];
-        profile[y] = smooth;
-      }
-    }
+    const profiles = readStrips(ink, width, height, strips, result);
     const size = rows * POWERS, matrix = new Float64Array(size * size), vector = new Float64Array(size);
     let evidence = 0;
     for (const gap of [1, 2, 3]) {
@@ -711,7 +741,126 @@ function straighten(page: Photo): Straightening {
     }
     if (largest < .0006) break;
   }
+  levelBumps(ink, width, height, result);
   return result;
+}
+
+/** Ink per row in each of several columns, read along the surface found so far. */
+function readStrips(ink: Float32Array, width: number, height: number, strips: number, shape: Straightening): Float32Array[] {
+  const STEP = 8, lifts = new Float32Array(Math.ceil(height / STEP) + 2);
+  return Array.from({ length: strips }, (_, k) => {
+    const profile = new Float32Array(height);
+    for (let x = Math.floor(k * width / strips); x < Math.floor((k + 1) * width / strips); x += 2) {
+      for (let j = 0; j < lifts.length; j++) lifts[j] = lift(shape, (x + .5) / width, j * STEP / height) * width;
+      for (let y = 0; y < height; y++) {
+        const j = Math.floor(y / STEP), source = y + lifts[j] + (y / STEP - j) * (lifts[j + 1] - lifts[j]);
+        const i = Math.floor(source), f = source - i;
+        if (i < 0 || i + 1 >= height) continue;
+        profile[y] += ink[i * width + x] * (1 - f) + ink[(i + 1) * width + x] * f;
+      }
+    }
+    // Lettering varies along a line. Its rhythm from row to row does not.
+    let previous = profile[0];
+    for (let y = 1; y + 1 < height; y++) {
+      const smooth = (previous + 2 * profile[y] + profile[y + 1]) / 4;
+      previous = profile[y];
+      profile[y] = smooth;
+    }
+    return profile;
+  });
+}
+
+/**
+ * Paper from a pocket is crumpled, so a line can rise and dip more than once.
+ * With the broad curves gone, level what is left between close neighbors. The
+ * surface stays smooth, and stays put wherever there is no print to go by.
+ */
+function levelBumps(ink: Float32Array, width: number, height: number, shape: Straightening) {
+  const cols = 11, rows = clamp(Math.round(height / width * 13), 8, 56), size = rows * cols, band = 2 * cols;
+  const bumps = shape.bumps = { rows, cols, values: new Float64Array(size) };
+  const strips = 17, reach = Math.max(3, Math.round(width * .015)), window = Math.round(width * .062), hop = Math.round(width * .021);
+  for (let pass = 0; pass < 5; pass++) {
+    const profiles = readStrips(ink, width, height, strips, shape);
+    // Only neighbors in this grid interact, so a narrow band holds the whole system.
+    const matrix = new Float64Array(size * band), vector = new Float64Array(size);
+    const add = (m: number, n: number, value: number) => { if (n <= m) matrix[m * band + m - n] += value; };
+    let evidence = 0;
+    // Codes and logos are far denser than lettering, and say nothing about lines.
+    const starts = Math.max(0, Math.ceil((height - window) / hop)), amounts = new Float32Array(strips * starts);
+    profiles.forEach((profile, k) => {
+      for (let n = 0; n < starts; n++) for (let y = n * hop; y < n * hop + window; y++) amounts[k * starts + n] += profile[y];
+    });
+    const inked = amounts.filter(amount => amount > 0).sort(), dense = (inked[Math.floor(inked.length * .5)] ?? 0) * 3.2;
+    for (const gap of [1, 2, 3]) {
+      for (let k = 0; k + gap < strips; k++) {
+        for (let n = 0; n < starts; n++) {
+          if (Math.max(amounts[k * starts + n], amounts[(k + gap) * starts + n]) > dense) continue;
+          const start = n * hop, match = compare(profiles[k], profiles[k + gap], start, window, reach);
+          if (!match) continue;
+          const weight = match.weight / gap, down = (start + window / 2) / height * (rows - 1);
+          const j = Math.min(rows - 2, Math.floor(down)), g = down - j, parts: [number, number][] = [];
+          for (const [strip, sign] of [[k, -1], [k + gap, 1]]) {
+            const across = (strip + .5) / strips * (cols - 1), i = Math.min(cols - 2, Math.floor(across)), h = across - i;
+            for (const [row, share] of [[j, 1 - g], [j + 1, g]]) {
+              parts.push([row * cols + i, sign * share * (1 - h)], [row * cols + i + 1, sign * share * h]);
+            }
+          }
+          evidence += weight;
+          for (const [m, x] of parts) {
+            vector[m] += weight * x * match.shift / width;
+            for (const [n, z] of parts) add(m, n, weight * x * z);
+          }
+        }
+      }
+    }
+    if (evidence < 6) return;
+    const typical = evidence / size;
+    // Pull toward a flat, smooth surface: the change from the current one is what is solved for.
+    const pull = (points: [number, number][], strength: number) => {
+      let now = 0;
+      for (const [m, x] of points) now += x * bumps.values[m];
+      for (const [m, x] of points) {
+        vector[m] -= strength * x * now;
+        for (const [n, z] of points) add(m, n, strength * x * z);
+      }
+    };
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const at = j * cols + i;
+        pull([[at, 1]], typical * .006);
+        if (i && i + 1 < cols) pull([[at - 1, 1], [at, -2], [at + 1, 1]], typical * .03);
+        if (j + 1 < rows) pull([[at, 1], [at + cols, -1]], typical * .05);
+      }
+    }
+    const change = solveBand(matrix, vector, band);
+    let largest = 0;
+    for (let i = 0; i < size; i++) {
+      bumps.values[i] = clamp(bumps.values[i] + change[i], -.05, .05);
+      largest = Math.max(largest, Math.abs(change[i]));
+    }
+    if (largest < .0008) break;
+  }
+}
+
+/** Solve a symmetric positive system stored as its lower band, by Cholesky decomposition. */
+function solveBand(matrix: Float64Array, vector: Float64Array, band: number): Float64Array {
+  const n = vector.length, x = vector.slice();
+  for (let i = 0; i < n; i++) {
+    for (let j = Math.max(0, i - band + 1); j <= i; j++) {
+      let sum = matrix[i * band + i - j];
+      for (let k = Math.max(0, i - band + 1, j - band + 1); k < j; k++) sum -= matrix[i * band + i - k] * matrix[j * band + j - k];
+      matrix[i * band + i - j] = i === j ? Math.sqrt(Math.max(1e-12, sum)) : sum / matrix[j * band];
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    for (let k = Math.max(0, i - band + 1); k < i; k++) x[i] -= matrix[i * band + i - k] * x[k];
+    x[i] /= matrix[i * band];
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    for (let k = i + 1; k < Math.min(n, i + band); k++) x[i] -= matrix[k * band + k - i] * x[k];
+    x[i] /= matrix[i * band];
+  }
+  return x;
 }
 
 /** The vertical offset that best lines up two rows-of-ink profiles, if there is a clear one. */
@@ -798,7 +947,7 @@ function rectify(photo: Photo, map: Map2D, width: number, height: number, shape?
       }
     }
   }
-  return { data, width, height, outside };
+  return { data, width, height, outside, grid: { cell, cols, rows, x: gx, y: gy } };
 }
 
 // ── Cleaning the page ────────────────────────────────────────────────────────
@@ -884,7 +1033,7 @@ function enlarge(coarse: Float32Array, cols: number, rows: number, cell: number,
 /** Brightness of the bare paper everywhere on the page, including underneath the ink. */
 function paperLight(page: Photo): Uint8Array {
   const { data, width, height } = page;
-  const cell = Math.max(1, Math.round(width / 420));
+  const cell = Math.max(1, Math.round(width / 300));
   const cols = Math.ceil(width / cell), rows = Math.ceil(height / cell);
   // The brighter half of each cell ignores ink without chasing single noisy pixels.
   const small = new Uint8Array(cols * rows);
@@ -910,11 +1059,18 @@ function paperLight(page: Photo): Uint8Array {
   // A bold logo is wider than the neighborhood above and would be mistaken for
   // shadow. Where the page is far darker than its surroundings, look further out.
   const far = closeWide({ data: near, width: cols, height: rows }, Math.round(cols * .075));
+  // Packed bars and codes blur into grey and pass for shadow too. Shadow is
+  // smooth, while a code is busy with dark and light all over.
+  const busy = new Float32Array(small.length);
+  for (let i = 0; i < busy.length; i++) busy[i] = 1 - Math.min(small[i], near[i]) / Math.max(1, near[i]);
+  soften(busy, cols, rows, Math.max(2, Math.round(cols * .012)));
   const smooth = new Float32Array(small.length);
   for (let i = 0; i < smooth.length; i++) {
     const bold = clamp((.8 - fine[i] / Math.max(1, near[i])) / .1, 0, 1);
     const shade = fine[i] + bold * (near[i] - fine[i]);
-    const solid = clamp((.56 - near[i] / Math.max(1, far[i])) / .1, 0, 1);
+    const lightness = near[i] / Math.max(1, far[i]);
+    const code = clamp((busy[i] - .17) / .08, 0, 1) * clamp((.97 - lightness) / .06, 0, 1);
+    const solid = Math.max(code, clamp((.56 - lightness) / .1, 0, 1));
     smooth[i] = shade + solid * (far[i] - shade);
   }
   soften(smooth, cols, rows, 1);
@@ -941,6 +1097,111 @@ function inkMap(page: Photo) {
 }
 
 /**
+ * Find print that belongs to the back of the paper. Many stores advertise there,
+ * and it shows through as a pale mirror image between the lines. It is set
+ * larger than the receipt itself, and light spreads on its way through the
+ * sheet, so its edges are softer and further apart than those of the print on
+ * the front. Marks that are both pale and soft are left out, when they run down
+ * the page. A faded line, pencil or a light pen is pale but still crisp.
+ */
+function showsThrough(ink: Float32Array, width: number, height: number, cell: number, cols: number, rows: number) {
+  // Work at about 500 points across, which also averages out most of the grain.
+  const step = Math.max(1, Math.round(width / 500)), w = Math.floor(width / step), h = Math.floor(height / step);
+  const small = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let v = 0; v < step; v++) for (let k = (y * step + v) * width + x * step, end = k + step; k < end; k++) sum += ink[k];
+      small[y * w + x] = sum / step ** 2;
+    }
+  }
+  soften(small, w, h, 1);
+  // How much the page changes over a short and a longer distance. Crisp edges
+  // complete most of their change at once.
+  const near = new Float64Array(cols * rows), far = new Float64Array(cols * rows), points = new Uint16Array(cols * rows);
+  const peak = new Float32Array(cols * rows), LONG = 4;
+  // A small histogram for each cell finds its darkest marks without sorting.
+  const BINS = 200, levels = new Uint16Array(cols * rows * BINS);
+  for (let y = 0; y + LONG < h; y++) {
+    for (let x = 0; x + LONG < w; x++) {
+      const i = y * w + x, k = Math.floor((y + .5) * step / cell) * cols + Math.floor((x + .5) * step / cell), value = small[i];
+      near[k] += (small[i + 1] - value) ** 2 + (small[i + w] - value) ** 2;
+      far[k] += (small[i + LONG] - value) ** 2 + (small[i + LONG * w] - value) ** 2;
+      points[k]++;
+      levels[k * BINS + Math.min(BINS - 1, value * BINS | 0)]++;
+    }
+  }
+  for (let k = 0; k < peak.length; k++) {
+    if (!points[k]) continue;
+    let left = Math.floor(points[k] * .06), level = BINS - 1;
+    while (level > 0 && (left -= levels[k * BINS + level]) >= 0) level--;
+    peak[k] = (level + .5) / BINS;
+  }
+  // Ordinary bare paper shows what the grain alone contributes.
+  const order = Array.from(peak.keys()).filter(k => points[k]).sort((a, b) => far[a] / points[a] - far[b] / points[b]);
+  const bare = order.slice(Math.floor(order.length * .1), Math.floor(order.length * .35));
+  let grainNear = 0, grainFar = 0, count = 0;
+  for (const k of bare) { grainNear += near[k]; grainFar += far[k]; count += points[k]; }
+  grainNear /= Math.max(1, count); grainFar /= Math.max(1, count);
+  const grain = bare.map(k => peak[k]).sort((a, b) => a - b)[Math.floor(bare.length * .9)] ?? 0;
+  const crispness = (cells: number[]) => {
+    let a = 0, b = 0;
+    for (const k of cells) { a += near[k] - grainNear * points[k]; b += far[k] - grainFar * points[k]; }
+    return b > 0 ? Math.max(0, a) / b : 0;
+  };
+  // Where nothing is darker than the grain of ordinary paper, there is no print.
+  const bareCells = Uint8Array.from(peak, value => value < grain * 1.25 ? 1 : 0);
+  const drop = new Uint8Array(cols * rows), front = new Uint8Array(cols * rows), none = { drop, front, bare: bareCells, level: 0 };
+  const strongest = peak.slice().sort()[Math.floor(peak.length * .92)];
+  const print = Array.from(peak.keys()).filter(k => peak[k] > strongest * .6), sharpness = crispness(print);
+  if (!sharpness) return none;
+  const lowest = Math.max(strongest * .045, grain * 1.35), pale = (k: number) => peak[k] > lowest && peak[k] < strongest * .5;
+  // The rim of a dark letter is crisp whatever lies behind it, so judge a mark
+  // by the parts that stand clear of the lettering.
+  const clear = (k: number) => {
+    const x = k % cols, y = Math.floor(k / cols);
+    for (let j = Math.max(0, y - 1); j <= Math.min(rows - 1, y + 1); j++) {
+      for (let i = Math.max(0, x - 1); i <= Math.min(cols - 1, x + 1); i++) if (peak[j * cols + i] >= strongest * .5) return false;
+    }
+    return true;
+  };
+  const seen = new Uint8Array(cols * rows);
+  const regions: { cells: number[]; level: number; crisp: number; known: boolean; size: number }[] = [];
+  for (let start = 0; start < peak.length; start++) {
+    if (seen[start] || !pale(start)) continue;
+    const cells = [start];
+    seen[start] = 1;
+    for (let j = 0; j < cells.length; j++) {
+      const x = cells[j] % cols, y = Math.floor(cells[j] / cols);
+      for (const next of [x ? cells[j] - 1 : -1, x + 1 < cols ? cells[j] + 1 : -1, y ? cells[j] - cols : -1, y + 1 < rows ? cells[j] + cols : -1]) {
+        if (next >= 0 && !seen[next] && pale(next)) { seen[next] = 1; cells.push(next); }
+      }
+    }
+    // Judge the region by its clearest marks, not by the paper around them.
+    const level = cells.map(k => peak[k]).sort((a, b) => b - a)[Math.floor(cells.length * .2)];
+    const marks = cells.filter(k => peak[k] > level * .55), apart = marks.filter(clear), known = apart.length >= 4;
+    regions.push({ cells, level, crisp: crispness(known ? apart : marks) / sharpness, known, size: marks.length });
+  }
+
+  // One soft mark proves nothing, and may be a stamp. Advertising on the back
+  // covers a good part of the page and carries on down the length of it.
+  const soft = regions.filter(region => region.known && region.crisp < .82 && region.level > strongest * .08);
+  const covered = soft.reduce((sum, region) => sum + region.size, 0);
+  const crisp = regions.filter(region => region.known && region.crisp >= .82).reduce((sum, region) => sum + region.size, 0);
+  const bands = new Set(soft.flatMap(region => region.cells.map(k => Math.floor(Math.floor(k / cols) / rows * 8))));
+  if (covered < print.length * .05 || covered < crisp || bands.size < 4) return none;
+  soft.sort((a, b) => a.level - b.level);
+  let share = covered * .85, level = 0;
+  for (const region of soft) { level = region.level; if ((share -= region.size) <= 0) break; }
+  for (const region of regions) {
+    const back = region.known ? region.crisp < (region.level < level * 1.3 ? 1 : .84) : region.level < level * 1.3;
+    if (back) for (const k of region.cells) drop[k] = 1;
+    else if (region.known) for (const k of region.cells) front[k] = 1;
+  }
+  return { drop, front, bare: bareCells, level };
+}
+
+/**
  * How dark printing is in each part of the page. Dividing by it gives a worn
  * print head or a heat-faded line the same black as the rest, while bare paper
  * keeps a floor so its grain is never mistaken for lettering.
@@ -955,13 +1216,15 @@ function inkStrength(ink: Float32Array, light: Uint8Array, width: number, height
     const y = Math.min(height - 1, Math.round((j + .5) * cell)), x = Math.min(width - 1, Math.round((i + .5) * cell));
     return Math.max(.05, noise * 3.2 * clamp(brightness / Math.max(20, light[y * width + x]), 1, 3));
   };
+  // Leave the back of the paper out, so that nothing is measured against it.
+  const back = showsThrough(ink, width, height, cell, cols, rows);
   const strengths = new Float32Array(cols * rows), weights = new Float32Array(cols * rows);
   const overall = new Uint32Array(256), histogram = new Uint32Array(256);
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       histogram.fill(0);
       let marks = 0, area = 0;
-      const floor = floorAt(i, j);
+      const floor = Math.max(floorAt(i, j), back.level * 1.15);
       for (let y = j * cell; y < Math.min(height, (j + 1) * cell); y++) {
         for (let x = i * cell; x < Math.min(width, (i + 1) * cell); x++) {
           area++;
@@ -984,6 +1247,8 @@ function inkStrength(ink: Float32Array, light: Uint8Array, width: number, height
   let left = total * .3, typical = 255;
   while (typical > 0 && (left -= overall[typical]) > 0) typical--;
 
+  for (let i = 0; i < weights.length; i++) if (back.drop[i] || back.bare[i]) weights[i] = 0;
+
   // Fill the gaps between letters from their neighbors.
   const sums = strengths.map((value, i) => value * weights[i]), spread = weights.slice();
   soften(sums, cols, rows, 1); soften(spread, cols, rows, 1);
@@ -992,10 +1257,77 @@ function inkStrength(ink: Float32Array, light: Uint8Array, width: number, height
     const around = spread[i] > .004 ? sums[i] / spread[i] : typical / 256;
     // A faint character keeps its own level beside a dark one.
     const own = weights[i];
-    const least = Math.max(floorAt(i % cols, Math.floor(i / cols)) * 1.35, typical / 256 * .16);
-    result[i] = Math.max(least, own ? around + own * .65 * (strengths[i] - around) : around);
+    const least = Math.max(floorAt(i % cols, Math.floor(i / cols)) * 1.35, typical / 256 * (spread[i] > .004 ? .16 : .45),
+      Math.min(typical / 256 * .8, back.level * 3.2));
+    result[i] = back.drop[i] ? Math.max(around, typical / 256 * .8) : Math.max(least, own ? around + own * .65 * (strengths[i] - around) : around);
   }
-  return { cell, cols, rows, values: result, typical: typical / 256 };
+  // Marks no darker than this came through the paper, unless they are known to be on the front.
+  const through = (x: number, y: number) => back.front[Math.floor(y / cell) * cols + Math.floor(x / cell)] ? 0 : back.level * 1.3;
+  return { cell, cols, rows, values: result, typical: typical / 256, through };
+}
+
+/**
+ * Clear the table where a corner of the sheet is torn off or curls away. From
+ * the middle of the page outward, a side only moves inward for good: where the
+ * paper comes back further along, whatever interrupted it was print. A corner
+ * in shadow is left alone, since it comes out as clean paper.
+ */
+function clearTable({ data, width, height, grid }: Page, sheet: Sheet, kx: number, ky: number) {
+  const { cell, cols, rows } = grid, middle = Math.floor(rows / 2);
+  const tileAt = (k: number) => {
+    const x = Math.floor((grid.x[k] / kx - sheet.x) / TILE), y = Math.floor((grid.y[k] / ky - sheet.y) / TILE);
+    return x < 0 || y < 0 || x >= sheet.cols || y >= sheet.rows ? 0 : sheet.tiles[y * sheet.cols + x];
+  };
+  const tile = Math.max(1, TILE * kx * width / Math.max(1, Math.hypot(grid.x[cols - 1 + middle * cols] - grid.x[middle * cols], grid.y[cols - 1 + middle * cols] - grid.y[middle * cols])));
+  for (const fromLeft of [true, false]) {
+    const reach = new Float32Array(rows).fill(-1);
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i + 1 < cols; i++) {
+        const k = j * cols + (fromLeft ? i : cols - 1 - i);
+        if (tileAt(k) === PAPER && tileAt(fromLeft ? k + 1 : k - 1) === PAPER) { reach[j] = i * cell; break; }
+      }
+    }
+    for (const step of [1, -1]) {
+      const end = step > 0 ? rows - 1 : 0;
+      let least = Infinity;
+      for (let j = end; j !== middle; j -= step) {
+        if (reach[j] >= 0) least = Math.min(least, reach[j]);
+        reach[j] = least;
+      }
+      for (let j = middle; j !== end + step; j += step) if (reach[j] === Infinity || reach[j] < 0) reach[j] = j === middle ? 0 : reach[j - step];
+      const cut = (y: number) => {
+        const v = y / cell, j = Math.min(rows - 2, Math.floor(v)), value = reach[j] + (v - j) * (reach[j + 1] - reach[j]);
+        return value < Math.max(cell, tile) * 1.5 ? 0 : Math.min(width, Math.round(value - cell * .5 - tile * .5));
+      };
+      const from = step > 0 ? middle * cell : 0, to = step > 0 ? height : middle * cell;
+      let area = 0, dark = 0, colored = 0, points = 0;
+      for (let y = from; y < to; y++) {
+        const count = cut(y);
+        for (let n = 0; n < count; n++) if (data[y * width + (fromLeft ? n : width - 1 - n)] < 128) dark++;
+        area += count;
+        if (y % cell) continue;
+        for (let n = 0; n < count; n += cell) {
+          points++;
+          if (tileAt(y / cell * cols + (fromLeft ? n / cell : cols - 1 - n / cell)) === COLORED) colored++;
+        }
+      }
+      if (!area || dark < area * .22 && colored < points * .4) continue;
+      for (let y = from; y < to; y++) {
+        const count = cut(y);
+        // Tiles only locate the edge roughly. Follow whatever dark table is left
+        // from there, but nothing that stands clear of it.
+        const at = (n: number) => y * width + (fromLeft ? n : width - 1 - n);
+        let end = count;
+        if (count) {
+          const limit = Math.min(width, count + Math.round(cell + tile * 2));
+          for (let n = count, blank = 0; n < limit && blank < 2; n++) {
+            if (data[at(n)] < 200) { end = n + 1; blank = 0; } else blank++;
+          }
+        }
+        for (let n = 0; n < end; n++) data[at(n)] = 255;
+      }
+    }
+  }
 }
 
 /**
@@ -1003,7 +1335,7 @@ function inkStrength(ink: Float32Array, light: Uint8Array, width: number, height
  * table along the border. Anything close to lettering is kept, so a decimal
  * point can never be mistaken for a speck.
  */
-function removeMarks(page: Photo, ink: Float32Array, typical: number) {
+function removeMarks(page: Photo, ink: Float32Array, typical: number, through: (x: number, y: number) => number) {
   const { data, width, height } = page;
   const labels = new Int32Array(data.length), parents = [0];
   const find = (i: number) => { while (parents[i] !== i) i = parents[i] = parents[parents[i]]; return i; };
@@ -1076,16 +1408,20 @@ function removeMarks(page: Photo, ink: Float32Array, typical: number) {
   const cell = Math.max(4, Math.round(width * .02)), cols = Math.ceil(width / cell), rows = Math.ceil(height / cell);
   const letters = new Uint8Array(cols * rows), folds: number[] = [];
   const shade = new Float32Array(cols * rows), weight = new Float32Array(cols * rows);
+  const besideEdge = (distance: number, k: number) =>
+    x0[k] < distance || y0[k] < distance || x1[k] >= width - distance || y1[k] >= height - distance;
   for (let k = 1; k < count; k++) {
     if (!area[k]) continue;
     const w = x1[k] - x0[k] + 1, h = y1[k] - y0[k] + 1, strength = dark[k] / area[k];
+    if (strength < through(x0[k] + w / 2, y0[k] + h / 2)) { drop[k] = 1; continue; }
     const long = Math.max(w, h), flat = w > h;
-    const touching = x0[k] < edge || y0[k] < edge || x1[k] >= width - edge || y1[k] >= height - edge;
+    const touching = besideEdge(edge, k);
     // A strip of table runs along the border. Anything reaching further in may
     // be a ruled line, along with whatever is written across it.
     const along = flat ? y0[k] < edge || y1[k] >= height - edge : x0[k] < edge || x1[k] >= width - edge;
     const inBorder = flat ? y1[k] < border || y0[k] > height - border : x1[k] < border || x0[k] > width - border;
     if (long > letter * 2.5 && (inBorder && long > 5 * Math.min(w, h) || along && Math.min(w, h) < width * .07) ||
+        besideEdge(edge * 2, k) && inBorder && long > letter * 1.3 && long > 3 * Math.min(w, h) ||
         touching && long < letter * .6 || touching && inBorder && strength < typical * .6) { drop[k] = 1; continue; }
     if (long > Math.max(width * .025, letter) && strength < typical * .5 && isStraight(k)) { folds.push(k); continue; }
     // Paper grain is small, pale and on its own. It must not vouch for more grain.
@@ -1164,6 +1500,64 @@ function trim(page: Photo, box: { left: number; right: number; top: number; bott
   return { data, width, height };
 }
 
+/**
+ * In a barcode, slight blur leaves narrow bars much paler than wide ones, and
+ * judging them by the same measure would lose them. Where ink is that dense,
+ * compare each point with the darkest and lightest right beside it instead.
+ */
+function separateBars(ink: Float32Array, width: number, height: number, strengths: Float32Array, cell: number, cols: number, rows: number) {
+  const density = new Float32Array(cols * rows), across = new Float32Array(cols * rows), along = new Float32Array(cols * rows);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      let sum = 0, count = 0;
+      for (let y = j * cell; y < Math.min(height, (j + 1) * cell); y += 2) {
+        for (let x = i * cell; x < Math.min(width, (i + 1) * cell); x += 2) {
+          const at = y * width + x, value = ink[at];
+          sum += value;
+          count++;
+          if (x + 2 < width) across[j * cols + i] += Math.abs(ink[at + 2] - value);
+          if (y + 2 < height) along[j * cols + i] += Math.abs(ink[at + 2 * width] - value);
+        }
+      }
+      density[j * cols + i] = sum / Math.max(1, count);
+    }
+  }
+  for (const map of [density, across, along]) soften(map, cols, rows, 1);
+  const reach = Math.max(3, Math.round(width * .0055)), line = new Float32Array(cell + 2 * reach);
+  // Written back at the end, so that no cell is compared with a changed neighbor.
+  const pending: [number, number, number, Float32Array][] = [];
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const strength = strengths[j * cols + i];
+      // Bars all run one way. Lettering and square codes change in both directions.
+      const a = across[j * cols + i], b = along[j * cols + i], upright = a > b;
+      if (density[j * cols + i] < strength * .28 || Math.max(a, b) < 3 * Math.min(a, b)) continue;
+      const from = i * cell, to = Math.min(width, from + cell);
+      const result = new Float32Array((to - from) * cell);
+      for (let y = j * cell; y < Math.min(height, (j + 1) * cell); y++) {
+        if (upright) for (let n = 0; n < to - from + 2 * reach; n++) line[n] = ink[y * width + clamp(from - reach + n, 0, width - 1)];
+        for (let x = from; x < to; x++) {
+          let low = 1, high = 0;
+          for (let n = 0; n <= 2 * reach; n++) {
+            const value = upright ? line[x - from + n] : ink[clamp(y - reach + n, 0, height - 1) * width + x];
+            if (value < low) low = value;
+            if (value > high) high = value;
+          }
+          const value = ink[y * width + x], contrast = high - low;
+          // Solid ink has no gap beside it, and is left as it is.
+          const local = high > strength * .3
+            ? clamp((contrast / strength - .14) / .12, 0, 1) * clamp((.62 - low / strength) / .14, 0, 1) : 0;
+          result[(y - j * cell) * (to - from) + x - from] = local ? value + local * ((value - low) / contrast * strength - value) : value;
+        }
+      }
+      pending.push([from, j * cell, to - from, result]);
+    }
+  }
+  for (const [x, y, w, values] of pending) {
+    for (let v = 0; v * w < values.length && y + v < height; v++) ink.set(values.subarray(v * w, (v + 1) * w), (y + v) * width + x);
+  }
+}
+
 /** The clean page: evenly black print on white paper. Null when there is no print to show. */
 export function renderReceiptScan(original: Photo, thumbnail: Size, outline: ReceiptOutline, targetWidth = 1500): Photo | null {
   const kx = original.width / thumbnail.width, ky = original.height / thumbnail.height;
@@ -1179,7 +1573,7 @@ export function renderReceiptScan(original: Photo, thumbnail: Size, outline: Rec
   const height = Math.round(width * aspect);
 
   const map = pageMap(paper);
-  const draftWidth = Math.min(width, 440);
+  const draftWidth = Math.min(width, 560);
   const shape = straighten(rectify(original, map, draftWidth, Math.round(draftWidth * aspect)));
   const page = rectify(original, map, width, height, shape);
 
@@ -1196,8 +1590,9 @@ export function renderReceiptScan(original: Photo, thumbnail: Size, outline: Rec
     soften(wide, width, height, Math.max(1, Math.round(width * .0022)));
     for (let i = 0; i < ink.length; i++) ink[i] = clamp(ink[i] + sharpen * (ink[i] - wide[i]), 0, 1);
   }
-  const { cell, cols, rows, values, typical } = inkStrength(ink, light, width, height, blur ? noise * .6 : noise);
+  const { cell, cols, rows, values, typical, through } = inkStrength(ink, light, width, height, blur ? noise * .6 : noise);
   if (typical < .07) return null;
+  separateBars(ink, width, height, values, cell, cols, rows);
   let marks = 0;
   const { data } = page;
   enlarge(values, cols, rows, cell, width, height, (y, strength) => {
@@ -1211,6 +1606,7 @@ export function renderReceiptScan(original: Photo, thumbnail: Size, outline: Rec
   });
   if (page.outside) for (let i = 0; i < data.length; i++) if (page.outside[i]) data[i] = 255;
   if (marks < data.length * .004 || marks > data.length * .42) return null;
-  const box = removeMarks(page, ink, typical);
+  if (outline.sheet) clearTable(page, outline.sheet, kx, ky);
+  const box = removeMarks(page, ink, typical, through);
   return box ? trim(page, box) : null;
 }

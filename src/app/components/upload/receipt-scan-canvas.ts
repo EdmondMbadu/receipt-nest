@@ -1,5 +1,5 @@
 import {
-  findReceipt, findReceiptCorners, renderReceiptScan, type ReceiptOutline
+  cropOutline, findReceipt, findReceiptCorners, renderReceiptScan, type ReceiptOutline
 } from '../../../../functions/src/receipt-scan-core';
 
 function toPhoto({ width, height, data }: ImageData) {
@@ -67,7 +67,7 @@ export function paintScan(
   }
   const page = renderReceiptScan(
     { width: detail.width, height: detail.height, data: gray }, area,
-    { ...outline, corners: outline.corners.map(p => ({ x: p.x - area.x, y: p.y - area.y })) },
+    cropOutline(outline, area.x, area.y),
     PREVIEW_WIDTH
   );
   if (!page) return false;
